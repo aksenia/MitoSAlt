@@ -3,7 +3,7 @@ use strict;
 use warnings;
 use Exporter 'import';
 use MitoSAlt::Error qw(fail);
-use MitoSAlt::Run qw(run capture count_lines fai_contig_length summary_set summary_get);
+use MitoSAlt::Run qw(run capture count_lines fai_contig_length summary_set summary_get tmp_files);
 
 our @EXPORT_OK = qw(map_nu_mt enriched_fastq map_mt copy_number check_mt_bam mt_mean_depth);
 
@@ -11,31 +11,32 @@ sub map_nu_mt{
   my ($cfg,$tag,$fastq) = @_;
   my ($hisat2,$samtools,$threads,$hsindex,$faindex,$refchr,$dna) = @{$cfg}{qw(hisat2 samtools threads hsindex faindex refchr dna)};
   my ($p1,$p2,$single_end) = @{$fastq}{qw(p1 p2 single_end)};
+  my $t = tmp_files($tag);
 
   print scalar(localtime).": Map to NU+MT genome\n";
   my $reads = $single_end ? "-U $p1" : "-1 $p1 -2 $p2";
-  if($dna eq 'yes'){run("$hisat2 -p $threads -x $hsindex --no-temp-splicesite --no-spliced-alignment --max-intronlen 5000 $reads -S tmp_$tag.sam");}
-  if($dna eq 'no'){run("$hisat2 -p $threads -x $hsindex $reads -S tmp_$tag.sam");}
+  if($dna eq 'yes'){run("$hisat2 -p $threads -x $hsindex --no-temp-splicesite --no-spliced-alignment --max-intronlen 5000 $reads -S $t->{sam}");}
+  if($dna eq 'no'){run("$hisat2 -p $threads -x $hsindex $reads -S $t->{sam}");}
 
   #EXTRACT READS
   print scalar(localtime).": Extract reads\n";
-  run("$samtools view -@ $threads -bt $faindex tmp_$tag.sam|$samtools sort -@ $threads -o tmp_$tag.bam -");
-  run("$samtools index tmp_$tag.bam");
-  run("$samtools idxstats tmp_$tag.bam > indel/$tag.count.txt");
+  run("$samtools view -@ $threads -bt $faindex $t->{sam}|$samtools sort -@ $threads -o $t->{bam} -");
+  run("$samtools index $t->{bam}");
+  run("$samtools idxstats $t->{bam} > indel/$tag.count.txt");
   open(my $idx,'<',"indel/$tag.count.txt") or fail(2,"Cannot open indel/$tag.count.txt: $!");
   while(<$idx>){my @f = split /\t/; summary_set(mt_reads => $f[2]) if $f[0] eq $refchr;}
   close($idx) or fail(2,"Cannot read indel/$tag.count.txt: $!");
   fail(3,"No reads mapped to $refchr in the nuclear+MT alignment, check the input FASTQ ".($single_end ? 'file' : 'files')) unless summary_get('mt_reads');
   #UNMAPPED READS; PAIRED: ONLY IF THE MATE IS ALSO UNMAPPED
   my $unmapped = $single_end ? 4 : 12;
-  run("$samtools view -u -@ $threads -f $unmapped tmp_$tag.bam > tmp1_$tag.bam");
-  run("$samtools view -u -@ $threads tmp_$tag.bam $refchr> tmp2_$tag.bam");
-  run("$samtools merge -f -@ $threads tmp_final_$tag.bam tmp1_$tag.bam tmp2_$tag.bam");
+  run("$samtools view -u -@ $threads -f $unmapped $t->{bam} > $t->{nu_unmapped}");
+  run("$samtools view -u -@ $threads $t->{bam} $refchr> $t->{nu_mt}");
+  run("$samtools merge -f -@ $threads $t->{nu_merged} $t->{nu_unmapped} $t->{nu_mt}");
 
   #EXTRACT FASTQ
   print scalar(localtime).": Create FASTQ\n";
-  my $fq = "tmp_$tag.fq";
-  run("$samtools fastq tmp_final_$tag.bam > $fq"); #ADDS PAIR /1, /2 TO THE READ NAMES HENCE BBMAP REFORMAT NOT REQUIRED
+  my $fq = $t->{fq};
+  run("$samtools fastq $t->{nu_merged} > $fq"); #ADDS PAIR /1, /2 TO THE READ NAMES HENCE BBMAP REFORMAT NOT REQUIRED
   fail(3,"No reads extracted for MT remapping, $fq is empty") unless -s $fq;
   return $fq;
 }
@@ -46,7 +47,7 @@ sub enriched_fastq{
   return $p1 if $single_end;
   #PAIRED: MERGE MATES INTO ONE FASTQ WITH /1 AND /2 READ NAMES
   my ($reformat,$javamem) = @{$cfg}{qw(reformat javamem)};
-  my $fq = "tmp_$tag.fq";
+  my $fq = tmp_files($tag)->{fq};
   run("$reformat in=$p1 in2=$p2 out=$fq overwrite=true addslash=t trimreaddescription=t spaceslash=f -Xmx${javamem}g eoom");
   fail(3,"No reads after reformatting the input FASTQ files, $fq is empty") unless -s $fq;
   return $fq;
@@ -56,33 +57,35 @@ sub map_mt{
   my ($cfg,$tag,$fq) = @_;
   my ($lastal,$lastsp,$mfcv,$samtools,$gcov,$bg2bw,$threads,$score_threshold,$lastindex,$mtfaindex,$refchr) =
     @{$cfg}{qw(lastal lastsp mfcv samtools gcov bg2bw threads score_threshold lastindex mtfaindex refchr)};
+  my $t = tmp_files($tag);
 
   print scalar(localtime).": Map to MT genome\n";
-  run("$lastal -Q1 -e$score_threshold -P$threads $lastindex $fq|$lastsp > tmp_$tag.maf");
-  run("$mfcv sam -d tmp_$tag.maf|$samtools view -@ $threads -bt $mtfaindex -|$samtools sort -@ $threads -o bam/$tag.bam -");
+  run("$lastal -Q1 -e$score_threshold -P$threads $lastindex $fq|$lastsp > $t->{maf}");
+  run("$mfcv sam -d $t->{maf}|$samtools view -@ $threads -bt $mtfaindex -|$samtools sort -@ $threads -o bam/$tag.bam -");
   run("$samtools index bam/$tag.bam");
   check_mt_bam($samtools,"bam/$tag.bam");
-  run("$mfcv tab tmp_$tag.maf > tab/$tag.tab");
+  run("$mfcv tab $t->{maf} > tab/$tag.tab");
   run("gzip -f tab/$tag.tab");
 
   print scalar(localtime).": Generate Bigwig\n";
-  run("$gcov -split -ibam bam/$tag.bam -bg|sort -k1,1 -k2,2n > tmp_$tag.bg");
-  run("$bg2bw tmp_$tag.bg $mtfaindex bw/$tag.bw");
-  mt_mean_depth("tmp_$tag.bg",$mtfaindex,$refchr);
+  run("$gcov -split -ibam bam/$tag.bam -bg|sort -k1,1 -k2,2n > $t->{bg}");
+  run("$bg2bw $t->{bg} $mtfaindex bw/$tag.bw");
+  mt_mean_depth("$t->{bg}",$mtfaindex,$refchr);
   return;
 }
 
 sub copy_number{
   my ($cfg,$tag) = @_;
   my ($sambamba,$randomBed,$groupBy,$threads,$msize,$gsize) = @{$cfg}{qw(sambamba randomBed groupBy threads msize gsize)};
+  my $t = tmp_files($tag);
   run("$sambamba depth window -w $msize bam/$tag.bam|cut -f 1,5 > indel/$tag.cnmt.txt");
   fail(2,"$sambamba depth window wrote no coverage rows to indel/$tag.cnmt.txt") unless count_lines("indel/$tag.cnmt.txt") > 1;
-  run("$randomBed -l 1000 -n 3000 -g $gsize > tmp_random_$tag.bed");
-  fail(2,"$randomBed produced no regions from $gsize, check that it lists nuclear contigs and their lengths") unless -s "tmp_random_$tag.bed";
-  run("$sambamba depth region -L tmp_random_$tag.bed -t $threads -o tmp_random_$tag.cov tmp_$tag.bam");
+  run("$randomBed -l 1000 -n 3000 -g $gsize > $t->{cn_regions}");
+  fail(2,"$randomBed produced no regions from $gsize, check that it lists nuclear contigs and their lengths") unless -s "$t->{cn_regions}";
+  run("$sambamba depth region -L $t->{cn_regions} -t $threads -o $t->{cn_depth} $t->{bam}");
   #BEDTOOLS GROUPBY EXITS 0 ON AN EMPTY INPUT, SO CHECK FOR COVERAGE ROWS BELOW THE HEADER
-  fail(3,"No nuclear reads found in the random regions used for copy number estimation: if the input holds only MT reads, set cn_mt = no (for MT-enriched sequencing also enriched = yes and nu_mt = no)") unless count_lines("tmp_random_$tag.cov") > 1;
-  run("$groupBy -g 5 -c 8 -o mean -i tmp_random_$tag.cov >> indel/$tag.cnmt.txt");
+  fail(3,"No nuclear reads found in the random regions used for copy number estimation: if the input holds only MT reads, set cn_mt = no (for MT-enriched sequencing also enriched = yes and nu_mt = no)") unless count_lines("$t->{cn_depth}") > 1;
+  run("$groupBy -g 5 -c 8 -o mean -i $t->{cn_depth} >> indel/$tag.cnmt.txt");
   return;
 }
 

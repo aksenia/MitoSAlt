@@ -5,7 +5,7 @@ use Exporter 'import';
 use MitoSAlt::Error qw(fail);
 
 our @EXPORT_OK = qw(summary_start summary_set summary_get summary_inc write_summary abort
-                    find_executable run capture cmd_status count_lines fai_contig_length);
+                    find_executable run capture cmd_status count_lines fai_contig_length tmp_files);
 
 #RUN SUMMARY log/<study name>.summary.tsv, WRITTEN ON SUCCESS AND ON FAILURE
 my ($summary_file,%summary);
@@ -108,6 +108,21 @@ sub fai_contig_length{
   return 0;
 }
 
+#TEMPORARY FILES IN THE WORKING DIRECTORY BY ROLE; nu_* ARE WRITTEN ONLY BY nu_mt, cn_* ONLY BY cn_mt
+#EXACT NAMES: A GLOB SUCH AS tmp_S1* WOULD ALSO MATCH THE FILES OF SAMPLE S10 IN THE SAME DIRECTORY
+sub tmp_files{
+  my ($tag) = @_;
+  return {
+    sam => "tmp_$tag.sam", bam => "tmp_$tag.bam", bai => "tmp_$tag.bam.bai", fq => "tmp_$tag.fq", maf => "tmp_$tag.maf", bg => "tmp_$tag.bg",
+    nu_unmapped => "tmp1_$tag.bam", nu_mt => "tmp2_$tag.bam", nu_merged => "tmp_final_$tag.bam",
+    cn_regions => "tmp_random_$tag.bed", cn_depth => "tmp_random_$tag.cov",
+    nosplit => "tmp_${tag}_nosplit.bed", bps => "tmp_${tag}_bps.bed", bpe => "tmp_${tag}_bpe.bed",
+    bps_cls => "tmp_${tag}_bps.cls", bpe_cls => "tmp_${tag}_bpe.cls",
+    split_start => "tmp_$tag.split.start.bed", split_end => "tmp_$tag.split.end.bed",
+    intersect_start => "tmp_$tag.intersect.start.bed", intersect_end => "tmp_$tag.intersect.end.bed",
+  };
+}
+
 1;
 
 __END__
@@ -139,6 +154,10 @@ Run a command in bash with pipefail; raise a C<MitoSAlt::Error> with code 2 if i
 =item find_executable($command), cmd_status($status), count_lines($file), fai_contig_length($fai, $contig)
 
 Small helpers: tool lookup in PATH, readable command status, line count, contig length from a FASTA index (0 if absent).
+
+=item tmp_files($tag)
+
+Names of the temporary files of a run by role (hash reference); C<nu_*> come from nu_mt, C<cn_*> from cn_mt.
 
 =back
 

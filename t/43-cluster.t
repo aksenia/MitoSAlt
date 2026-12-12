@@ -7,6 +7,7 @@ use Cwd qw(getcwd);
 use lib "$FindBin::Bin/lib", "$FindBin::Bin/../lib";
 use MitoTest qw(workdir);
 use MitoSAlt::Cluster qw(get_cluster build_results print_result);
+use MitoSAlt::Run qw(tmp_files);
 
 my $cwd = getcwd();
 my $dir = workdir();
@@ -47,7 +48,7 @@ SKIP: {
   write_file('tmp_T_bpe.bed', map { ['chrM', $_->[1], $_->[1], $_->[0], 0, $_->[2]] }
     ['a', 5000, '+'], ['b', 5008, '+'], ['c', 5002, '-'], ['d', 9000, '+'], ['f', 5010, '+']);
   my $delhash = {map { $_ => {id => $_} } qw(a b c d e f)};
-  my $clusters = get_cluster($delhash, 'tmp_T_bps.bed', 'tmp_T_bpe.bed', 10, \%opt);
+  my $clusters = get_cluster($delhash, tmp_files('T'), 10, \%opt);
   my %by_read = map { my $cl = $_; map { $_ => $cl } keys %{$clusters->{$cl}} } keys %$clusters;
   is_deeply [sort keys %by_read], [qw(a b c d f)], 'get_cluster: reads without breakpoints dropped';
   is $by_read{a}, $by_read{b}, 'get_cluster: breakpoints within the threshold share a cluster';
@@ -63,7 +64,7 @@ SKIP: {
             b => {breakstart => 1005, breakend => 5000, lenstart => 55, lenend => 60}},
     cl2 => {d => {breakstart => 3000, breakend => 9000}},
   };
-  my $count = build_results($clusterhash, "tmp_T_nosplit.bed", 'chrM', 2, 'T', \%opt);
+  my $count = build_results($clusterhash, tmp_files('T'), 'chrM', 2, \%opt);
   is_deeply [keys %$count], ['cl1'], 'build_results: clusters under the read threshold dropped';
   my $c = $count->{cl1};
   is_deeply [@$c{qw(mt wt1 wt2)}], [2, 2, 2], 'build_results: w1 w3 at the start, w4 w6 at the end; 15 bp on one side not enough';

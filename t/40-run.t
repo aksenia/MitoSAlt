@@ -6,7 +6,7 @@ use FindBin;
 use lib "$FindBin::Bin/lib", "$FindBin::Bin/../lib";
 use MitoTest qw(workdir);
 use MitoSAlt::Run qw(run summary_start summary_set summary_get summary_inc write_summary
-                     find_executable capture cmd_status count_lines fai_contig_length);
+                     find_executable capture cmd_status count_lines fai_contig_length tmp_files);
 
 my $dir = workdir();
 
@@ -58,5 +58,12 @@ my $lib = "$FindBin::Bin/../lib";
 my $out = `cd '$dir' && '$^X' -I'$lib' -e 'use MitoSAlt::Error qw(fail); fail(3, "no reads")' 2>&1`;
 isnt $? >> 8, 0, 'uncaught: non-zero exit';
 like $out, qr/^no reads/, 'uncaught: message as text';
+
+# temporary file names: one per role, all distinct, none shared between samples S1 and S10
+my $tmp = tmp_files('S1');
+my %names = map { $_ => 1 } values %$tmp;
+is scalar(keys %names), scalar(keys %$tmp), 'tmp_files: distinct names';
+ok !(grep { $names{$_} } values %{tmp_files('S10')}), 'tmp_files: no name shared with sample S10';
+is_deeply [sort grep { /^(nu|cn)_/ } keys %$tmp], [qw(cn_depth cn_regions nu_merged nu_mt nu_unmapped)], 'tmp_files: step-specific files';
 
 done_testing;

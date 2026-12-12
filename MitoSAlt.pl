@@ -4,7 +4,7 @@ use warnings;
 use File::Path qw(make_path);
 use FindBin qw($RealBin);
 use lib "$RealBin/lib";
-use MitoSAlt::Run qw(summary_start summary_set summary_inc write_summary abort run count_lines);
+use MitoSAlt::Run qw(summary_start summary_set summary_inc write_summary abort run count_lines tmp_files);
 use MitoSAlt::Config qw(read_config check_steps check_setup);
 use MitoSAlt::SplitReads qw(check_paired build_hash remove_duplicates print_bed process_hash);
 use MitoSAlt::Cluster qw(get_cluster build_results print_result);
@@ -60,12 +60,9 @@ $SIG{__WARN__} = sub {summary_inc('warnings'); print STDERR scalar(localtime).":
 $SIG{__DIE__} = sub {return if $^S; my $m = shift; abort($m->code,$m->message) if blessed($m) && $m->isa('MitoSAlt::Error'); chomp($m); abort(2,"Perl error: $m");};
 $SIG{$_} = sub {abort(2,"Terminated by SIG$_[0]");} for qw(INT TERM HUP);
 
-#TEMPORARY FILES, EXACT NAMES: A GLOB SUCH AS tmp_S1* WOULD ALSO MATCH THE FILES OF SAMPLE S10 IN THE SAME DIRECTORY
-my @tmp_sample = ((map {"tmp_$tag.$_"} qw(sam bam bam.bai fq maf bg)),(map {"tmp_${tag}$_"} qw(_nosplit.bed _bps.bed _bpe.bed _bps.cls _bpe.cls .split.start.bed .split.end.bed .intersect.start.bed .intersect.end.bed)));
-my @tmp_nu = ("tmp1_$tag.bam","tmp2_$tag.bam","tmp_final_$tag.bam");
-my @tmp_cn = ("tmp_random_$tag.bed","tmp_random_$tag.cov");
+my $tmp = tmp_files($tag);
 #A FAILED RUN KEEPS ITS TEMPORARY FILES FOR DIAGNOSIS; A RERUN OVERWRITES THEM
-my @leftover = grep {-e} @tmp_sample,@tmp_nu,@tmp_cn;
+my @leftover = grep {-e} sort values %$tmp;
 warn "Temporary files from an earlier run of $tag found, this run overwrites them: @leftover\n" if @leftover;
 
 my $cfg = read_config($config_file,$single_end);
@@ -97,22 +94,21 @@ if($step{i_del}){
   remove_duplicates($hash);
 
   print scalar(localtime).": Generate non-split read BED\n";
-  my $nosplitbed_file = print_bed($hash,$tag,$cfg->{refchr});
+  print_bed($hash,$tmp->{nosplit},$cfg->{refchr});
 
   print scalar(localtime).": Process hash to get best deletion/duplication candidates\n";
   #D-LOOP: READS SPANNING BOTH exclude AND msize - exclude ARE SKIPPED
   my %split_opt = ((map {$_ => $cfg->{$_}} qw(msize refchr split_length deletion_threshold_min deletion_threshold_max paired_distance split_distance_threshold)),
                    dloop1 => $cfg->{exclude}, dloop2 => $cfg->{msize} - $cfg->{exclude});
-  my ($bps,$bpe) = ("tmp_${tag}_bps.bed","tmp_${tag}_bpe.bed");
-  my $delhash = process_hash($hash,$bedfile,$breakpointfile,$bps,$bpe,\%split_opt);
+  my $delhash = process_hash($hash,$bedfile,$breakpointfile,$tmp->{bps},$tmp->{bpe},\%split_opt);
   summary_set(split_reads => count_lines($breakpointfile));
 
   print scalar(localtime).": Build split read clusters\n";
   my %cluster_opt = map {$_ => $cfg->{$_}} qw(sortBed clusterBed intersectBed breakspan);
-  my $clusterhash = get_cluster($delhash,$bps,$bpe,$cfg->{breakthreshold},\%cluster_opt);
+  my $clusterhash = get_cluster($delhash,$tmp,$cfg->{breakthreshold},\%cluster_opt);
 
   print scalar(localtime).": Generate and print results\n";
-  my $clustercount = build_results($clusterhash,$nosplitbed_file,$cfg->{refchr},$cfg->{cluster_threshold},$tag,\%cluster_opt);
+  my $clustercount = build_results($clusterhash,$tmp,$cfg->{refchr},$cfg->{cluster_threshold},\%cluster_opt);
   print_result($clustercount,$clusterfile);
   summary_set(clusters => count_lines($clusterfile));
 
@@ -126,11 +122,10 @@ if($step{i_del}){
   summary_set(events_reported => count_lines($tsvfile) - 1);
 }
 
-#check_steps REJECTS A RUN WITHOUT nu_mt, i_del OR o_mt WITH enriched, THE CASES THAT REMOVED @tmp_sample
+#nu_* AND cn_* FILES ONLY WHEN THEIR STEP RAN: OTHERWISE THEY ARE LEFT FROM AN EARLIER RUN
 if($step{rmtmp}){
-  unlink @tmp_sample;
-  unlink @tmp_nu if $step{nu_mt};
-  unlink @tmp_cn if $step{cn_mt};
+  my %ran = (nu => $step{nu_mt}, cn => $step{cn_mt});
+  unlink map {$tmp->{$_}} grep {!/^(nu|cn)_/ || $ran{$1}} keys %$tmp;
 }
 
 write_summary('ok',0) or abort(2,"Cannot write $summary_file: $!");

@@ -131,9 +131,8 @@ sub remove_duplicates{
 #PRINT NON-SPLIT BED
 sub print_bed{
   my $hash = shift;
-  my $tag = shift;
+  my $filename = shift;
   my $refchr = shift;
-  my $filename  = "tmp_".$tag."_nosplit.bed";
   open(my $abed,">$filename") or fail(2,"Cannot open $filename: $!");
   for my $id (keys %{$hash}){
  
@@ -150,7 +149,7 @@ sub print_bed{
   }
   close($abed) or fail(2,"Cannot write $filename: $!");
   run("sort -k2,2n $filename -o $filename");
-  return $filename;
+  return;
 }
 
 sub process_hash{
@@ -675,9 +674,9 @@ Alignments per read and mate that pass the score and mismap thresholds; the same
 
 Remove pairs whose alignments of both mates repeat those of another pair.
 
-=item print_bed($hash, $tag, $refchr)
+=item print_bed($hash, $file, $refchr)
 
-Write the reads aligned in one piece to C<tmp_E<lt>tagE<gt>_nosplit.bed>, sorted by start; returns the file name.
+Write the reads aligned in one piece to C<$file>, sorted by start.
 
 =item process_hash($hash, $bedfile, $breakpointfile, $bps_bed, $bpe_bed, \%settings), process_hash1(...)
 
