@@ -8,7 +8,7 @@ use FindBin;
 use lib "$FindBin::Bin/lib";
 use MitoTest qw($DATA have have_r workdir write_config run_mitosalt read_gz write_gz read_tsv read_scenarios);
 
-my @tools = qw(hisat2 hisat2-build lastal lastdb last-split maf-convert samtools bedtools bedGraphToBigWig);
+my @tools = qw(hisat2 hisat2-build lastal lastdb last-split maf-convert samtools bedtools bedGraphToBigWig reformat.sh);
 my @r = qw(Biostrings plotrix RColorBrewer);
 plan skip_all => "needs @tools and the R packages @r" unless have(@tools) && have_r(@r);
 
@@ -34,17 +34,23 @@ my $config = write_config($dir,
   hsindex => "$dir/ref/mt", faindex => "$dir/ref/mt.fa.fai",
   lastindex => "$dir/ref/mt", mtfaindex => "$dir/ref/mt.fa.fai");
 
+# MT-enriched sequencing: reads go to the MT alignment directly, paired reads merged by reformat first
+my $enriched = write_config(workdir(), enriched => 'yes', nu_mt => 'no', javamem => 2,
+  lastindex => "$dir/ref/mt", mtfaindex => "$dir/ref/mt.fa.fai");
+
 my @runs = (
-  ['MitoSAlt.pl',    'neg',    ["$dir/reads/neg_R1.fq.gz", "$dir/reads/neg_R2.fq.gz"]],
-  ['MitoSAlt.pl',    'single', ["$dir/reads/single_R1.fq.gz", "$dir/reads/single_R2.fq.gz"]],
-  ['MitoSAlt_SE.pl', 'single', ["$dir/reads/single_R1.fq.gz"]],
+  ['MitoSAlt.pl',    'neg',    ["$dir/reads/neg_R1.fq.gz", "$dir/reads/neg_R2.fq.gz"], $config],
+  ['MitoSAlt.pl',    'single', ["$dir/reads/single_R1.fq.gz", "$dir/reads/single_R2.fq.gz"], $config],
+  ['MitoSAlt_SE.pl', 'single', ["$dir/reads/single_R1.fq.gz"], $config],
+  ['MitoSAlt.pl',    'single', ["$dir/reads/single_R1.fq.gz", "$dir/reads/single_R2.fq.gz"], $enriched, 'enriched'],
+  ['MitoSAlt_SE.pl', 'single', ["$dir/reads/single_R1.fq.gz"], $enriched, 'enriched'],
 );
 
 for my $run (@runs) {
-  my ($script, $scenario, $fastq) = @$run;
-  subtest "$script $scenario" => sub {
+  my ($script, $scenario, $fastq, $run_config, $mode) = @$run;
+  subtest join(' ', $script, $scenario, $mode // ()) => sub {
     my $work = workdir();
-    my ($rc, $out) = run_mitosalt($work, $script, $config, @$fastq, $scenario);
+    my ($rc, $out) = run_mitosalt($work, $script, $run_config, @$fastq, $scenario);
     is $rc, 0, 'exit 0' or diag $out;
     ok -s "$work/tab/$scenario.tab.gz", 'tab file written';
 
