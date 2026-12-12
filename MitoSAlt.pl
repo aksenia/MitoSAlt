@@ -7,6 +7,7 @@ use FindBin qw($Bin $RealBin);
 use lib "$RealBin/lib";
 use MitoSAlt::Run qw(summary_start summary_set summary_get summary_inc write_summary abort
                     find_executable run capture count_lines fai_contig_length);
+use MitoSAlt::Config qw(read_config check_steps check_setup);
 use Cwd qw(getcwd);
 use Sys::Hostname qw(hostname);
 use Getopt::Long qw(GetOptions);
@@ -66,46 +67,7 @@ my @tmp_cn = ("tmp_random_$tag.bed","tmp_random_$tag.cov");
 my @leftover = grep {-e} @tmp_sample,@tmp_nu,@tmp_cn;
 warn "Temporary files from an earlier run of $tag found, this run overwrites them: @leftover\n" if @leftover;
 
-abort(1,"Configuration file not found: $config_file") unless -f $config_file;
-
-#LOAD CONFIGURATION FILE
-open(CONFIG, "<$config_file") or abort(1,"Cannot read configuration file $config_file: $!");
-my $User_Preferences;
-while (<CONFIG>) {
-    chomp;                  # no newline
-    s/#.*//;                # no comments
-    s/^\s+//;               # no leading white
-    s/\s+$//;               # no trailing white
-    next unless length;     # anything left?
-    my ($var, $value) = split(/\s*=\s*/, $_, 2);
-    $User_Preferences->{$var} = $value;
-    my $line = $_;
-    print $line."\n";
-}
-close(CONFIG) or abort(1,"Cannot read configuration file $config_file: $!");
-
-#OLD NAME OF mismap_threshold, KEPT SO EXISTING CONFIGURATIONS RUN
-if(defined $User_Preferences->{evalue_threshold}){
-  abort(1,"$config_file sets both mismap_threshold and its old name evalue_threshold, keep only mismap_threshold") if defined $User_Preferences->{mismap_threshold};
-  warn "Key 'evalue_threshold' is deprecated, use 'mismap_threshold': the value is compared with the LAST mismap probability\n";
-  $User_Preferences->{mismap_threshold} = delete $User_Preferences->{evalue_threshold};
-}
-
-#RETIRED KEY, ACCEPTED SO EXISTING CONFIGURATIONS RUN
-warn "Key 'sizelimit' is not used and is ignored\n" if defined delete $User_Preferences->{sizelimit};
-
-my @step_keys = qw(dna enriched nu_mt rmtmp o_mt i_del cn_mt);
-my @param_keys = qw(threads refchr msize exclude orihs orihe orils orile score_threshold mismap_threshold split_length paired_distance deletion_threshold_min deletion_threshold_max breakthreshold cluster_threshold breakspan hplimit flank split_distance_threshold);
-my @missing = grep {!defined $User_Preferences->{$_} || $User_Preferences->{$_} eq ''} (@step_keys,@param_keys);
-abort(1,"Missing keys in $config_file: @missing") if @missing;
-for my $key (@step_keys){
-  abort(1,"Key '$key' in $config_file must be 'yes' or 'no', got '$User_Preferences->{$key}'") unless $User_Preferences->{$key} =~ /^(yes|no)$/;
-}
-#NON-NUMERIC VALUES WOULD BE USED AS 0 OR A NUMERIC PREFIX WITHOUT AN ERROR
-my @not_numeric = grep {$_ ne 'refchr' && $User_Preferences->{$_} !~ /^[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$/} @param_keys;
-abort(1,"Keys in $config_file must be numbers: ".join(", ",map {"$_ = '$User_Preferences->{$_}'"} @not_numeric)) if @not_numeric;
-#ALSO THE MINIMUM SCORE OF lastal (-e), WHICH TAKES A WHOLE NUMBER
-abort(1,"Key 'score_threshold' in $config_file must be a whole number, got '$User_Preferences->{score_threshold}'") unless $User_Preferences->{score_threshold} =~ /^[1-9]\d*$/;
+my $User_Preferences = read_config($config_file,$single_end);
 
 #PROGRAMS
 my $hisat2 = $User_Preferences->{hisat2};
@@ -134,9 +96,8 @@ my $MT_fasta = $User_Preferences->{MT_fasta};
 
 #COMPUTATION
 my $threads = $User_Preferences->{threads};
-#OPTIONAL: JAVA HEAP IN GB FOR BBMAP REFORMAT (ENRICHED MODE); SAME KEY AS THE NF-CORE/RAREDISEASE PATCH
-my $javamem = (defined $User_Preferences->{javamem} && $User_Preferences->{javamem} ne '') ? $User_Preferences->{javamem} : 100;
-abort(1,"Key 'javamem' in $config_file must be a whole number of GB, got '$javamem'") unless $single_end || $javamem =~ /^[1-9]\d*$/;
+#OPTIONAL: JAVA HEAP IN GB FOR BBMAP REFORMAT (ENRICHED MODE), DEFAULT 100
+my $javamem = $User_Preferences->{javamem};
 
 #MITOCHONDRIA FEATURES
 my $refchr = $User_Preferences->{refchr};
@@ -173,73 +134,9 @@ my $o_mt = $User_Preferences->{o_mt}; #MITOCHONDRIAL READ EXTRACTION AND REMAPPI
 my $i_del = $User_Preferences->{i_del}; #IDENTIFICATION AND CLUSTERING OF DELETIONS/DUPLICATIONS
 my $cn_mt = $User_Preferences->{cn_mt}; #ESTIMATION OF MT DNA COPY NUMBER
 
-#EXIT IF THE CONFIGURATION STEPS DO NOT MATCH
-my @step_errors;
-push @step_errors, "nu_mt = yes needs enriched = no" if $nu_mt eq 'yes' && $enriched eq 'yes';
-push @step_errors, "o_mt = yes without nu_mt needs enriched = yes, otherwise no reads are mapped" if $o_mt eq 'yes' && $nu_mt eq 'no' && $enriched eq 'no';
-push @step_errors, "no step is on, set nu_mt, o_mt or i_del to yes" if $nu_mt eq 'no' && $o_mt eq 'no' && $i_del eq 'no';
-push @step_errors, "cn_mt = yes needs nu_mt = yes and o_mt = yes" if $cn_mt eq 'yes' && ($nu_mt eq 'no' || $o_mt eq 'no');
-push @step_errors, "i_del = yes after nu_mt needs o_mt = yes" if $i_del eq 'yes' && $o_mt eq 'no' && $nu_mt eq 'yes';
-abort(1,"Invalid STEPS combination in $config_file: ".join('; ',@step_errors)." (enriched=$enriched nu_mt=$nu_mt o_mt=$o_mt i_del=$i_del cn_mt=$cn_mt), see README") if @step_errors;
+check_steps($User_Preferences,$config_file);
 
-#ONLY THE MAPPING STEPS READ THE FASTQ FILES
-if($nu_mt eq 'yes' || $o_mt eq 'yes'){
-  abort(1,"FASTQ file".($single_end ? '' : ' 1')." not found or empty: $p1") unless -s $p1;
-  abort(1,"FASTQ file 2 not found or empty: $p2") unless $single_end || -s $p2;
-}
-
-#CHECK TOOLS AND REFERENCE FILES NEEDED BY THE ENABLED STEPS
-my (@tools,@files,@problems);
-if($nu_mt eq 'yes'){
-  push @tools, qw(hisat2 samtools);
-  push @files, qw(faindex);
-  push @problems, "hsindex: no HISAT2 index found at $hsindex" unless (-s "$hsindex.1.ht2" || -s "$hsindex.1.ht2l");
-}
-if($o_mt eq 'yes'){
-  push @tools, qw(lastal lastsp mfcv samtools gcov bg2bw);
-  push @tools, 'reformat' if $enriched eq 'yes' && !$single_end;
-  push @files, qw(mtfaindex);
-  push @problems, "lastindex: no LAST index found at $lastindex" unless -s "$lastindex.prj";
-}
-if($cn_mt eq 'yes'){
-  push @tools, qw(sambamba randomBed groupBy);
-  push @files, qw(gsize);
-}
-if($i_del eq 'yes'){
-  push @tools, qw(sortBed clusterBed intersectBed);
-  push @files, qw(MT_fasta);
-  push @problems, "Rscript not found in PATH" unless find_executable('Rscript');
-  push @problems, "delplot.R not found in $Bin" unless -f "$Bin/delplot.R";
-  push @problems, "tab/$tag.tab.gz not found, run with o_mt = yes first" if $o_mt eq 'no' && !-s "tab/$tag.tab.gz";
-}
-my %seen;
-for my $key (grep {!$seen{$_}++} @tools){
-  my $cmd = $User_Preferences->{$key};
-  if(!defined $cmd || $cmd eq ''){push @problems, "$key: missing from configuration"; next;}
-  push @problems, "$key: '$cmd' not found or not executable" unless find_executable($cmd);
-}
-for my $key (@files){
-  my $file = $User_Preferences->{$key};
-  if(!defined $file || $file eq ''){push @problems, "$key: missing from configuration"; next;}
-  push @problems, "$key: file not found or empty: $file" unless -s $file;
-}
-#A WRONG CONTIG NAME (E.G. MT VS chrM) OTHERWISE GIVES EMPTY RESULTS WITHOUT ANY ERROR
-push @problems, "refchr '$refchr' is not a contig in $faindex" if $nu_mt eq 'yes' && -s $faindex && !fai_contig_length($faindex,$refchr);
-push @problems, "refchr '$refchr' is not a contig in $mtfaindex" if $o_mt eq 'yes' && -s $mtfaindex && !fai_contig_length($mtfaindex,$refchr);
-if($cn_mt eq 'yes' && -s $gsize){
-  open(my $fh,'<',$gsize) or abort(1,"Cannot read $gsize: $!");
-  my @contigs = map {(split ' ')[0]} grep {/\S/} <$fh>;
-  #RANDOM REGIONS ON MT WOULD COUNT MT READS AS NUCLEAR
-  push @problems, "gsize: lists refchr '$refchr', it must list nuclear contigs only" if grep {$_ eq $refchr} @contigs;
-  #SAMBAMBA CRASHES ON A REGION WHOSE CONTIG IS NOT IN THE BAM HEADER
-  if(-s $faindex){
-    open($fh,'<',$faindex) or abort(1,"Cannot read $faindex: $!");
-    my %fai = map {(split /\t/)[0] => 1} <$fh>;
-    my @missing = grep {!$fai{$_}} @contigs;
-    push @problems, "gsize: ".scalar(@missing)." contigs not in $faindex, first: @missing[0..($#missing < 4 ? $#missing : 4)]" if @missing;
-  }
-}
-abort(1,"Configuration check failed:\n  ".join("\n  ",@problems)) if @problems;
+check_setup($User_Preferences, single_end => $single_end, p1 => $p1, p2 => $p2, tag => $tag, script_dir => $Bin);
 
 #MAP TO NU+MT GENOME
 if($nu_mt eq 'yes' && $enriched eq 'no'){
