@@ -8,6 +8,7 @@ use MitoSAlt::Run qw(summary_start summary_set summary_get summary_inc write_sum
                     find_executable run capture count_lines fai_contig_length);
 use MitoSAlt::Config qw(read_config check_steps check_setup);
 use MitoSAlt::SplitReads qw(check_paired build_hash remove_duplicates print_bed process_hash);
+use MitoSAlt::Cluster qw(get_cluster build_results print_result);
 use Cwd qw(getcwd);
 use Sys::Hostname qw(hostname);
 use Getopt::Long qw(GetOptions);
@@ -249,10 +250,11 @@ if($i_del eq 'yes'){
   summary_set(split_reads => count_lines($breakpointfile));
 
   print scalar(localtime).": Build split read clusters\n";
-  my $clusterhash = &get_cluster($delhash,$breakthreshold,$tag);
+  my %cluster_opt = (sortBed => $sortBed, clusterBed => $clusterBed, intersectBed => $intersectBed, breakspan => $breakspan);
+  my $clusterhash = &get_cluster($delhash,$breakthreshold,$tag,\%cluster_opt);
 
   print scalar(localtime).": Generate and print results\n";
-  my $clustercount = &build_results($hash,$clusterhash,$infile,$refchr,$cluster_threshold,$tag);
+  my $clustercount = &build_results($clusterhash,$nosplitbed_file,$refchr,$cluster_threshold,$tag,\%cluster_opt);
   &print_result($clustercount,$clusterfile);
   summary_set(clusters => count_lines($clusterfile));
 
@@ -294,182 +296,4 @@ sub mt_mean_depth{
   close($fh) or abort(2,"Cannot read $bg: $!");
   summary_set(mt_mean_depth => sprintf("%.1f",$sum/$len));
   return;
-}
-
-sub get_cluster{
-  my $delhash = shift;
-  my $breakthreshold = shift;
-  my $tag = shift;
-  my $bps = "tmp_".$tag."_bps.bed";
-  my $bpe = "tmp_".$tag."_bpe.bed";
-  my $bpsc = "tmp_".$tag."_bps.cls";
-  my $bpec = "tmp_".$tag."_bpe.cls";
-  my $clusterhash;
-
-  run("$sortBed -i $bps|$clusterBed -s -d $breakthreshold -i stdin > $bpsc");
-  run("$sortBed -i $bpe|$clusterBed -s -d $breakthreshold -i stdin > $bpec");
-
-  open(BPS,"<$bpsc") or abort(2,"Cannot open $bpsc: $!");
-  my @bps=<BPS>;
-  my $bps_hash;
-  foreach my $line(@bps){
-    chomp $line;
-    my @fields=split(/\t/,$line);
-    my $readid=$fields[3];
-    my $clusterid=$fields[6];
-    $bps_hash->{$readid} = $clusterid;
-  }
-  close(BPS) or abort(2,"Cannot read $bpsc: $!");
-
-  open(BPE,"<$bpec") or abort(2,"Cannot open $bpec: $!");
-  my @bpe=<BPE>;
-  my $bpe_hash;
-  foreach my $line(@bpe){
-    chomp $line;
-    my @fields=split(/\t/,$line);
-    my $readid=$fields[3];
-    my $clusterid=$fields[6];
-    $bpe_hash->{$readid} = $clusterid;
-  }
-  close(BPE) or abort(2,"Cannot read $bpec: $!");
- 
-  for my $readid(keys %{$delhash}){
-    next unless exists $bps_hash->{$readid};
-    next unless exists $bpe_hash->{$readid};
-    my $clusterids = $bps_hash->{$readid};
-    my $clusteride = $bpe_hash->{$readid};
-    my $clusterid="cluster".$clusterids."_".$clusteride;
-    $clusterhash->{$clusterid}->{$readid} = $delhash->{$readid};
-  }
-  return $clusterhash;
-}
-
-sub build_results{
-  my $hash = shift;
-  my $clusterhash = shift;
-  my $infile = shift;
-  my $refchr = shift;
-  my $cluster_read_count_threshold = shift;
-  my $tag = shift;
-  my $clustercount;  
-
-  my $nosplitbed_file = "tmp_".$tag."_nosplit.bed";;
-  for my $clusterid (keys %{$clusterhash}){
-    my $cluster_read_count = scalar keys %{$clusterhash->{$clusterid}}; 
-    next if $cluster_read_count < $cluster_read_count_threshold; 
-
-    print "Check $clusterid\n";
-    #EACH BREAKPOINT COUNTS ITS OWN REFERENCE READS: A READ SPANNING BOTH BREAKPOINTS SUPPORTS BOTH
-    my ($clustercheckS,$clustercheckE);
-    $clustercount->{$clusterid}->{wt} = 0;
-    $clustercount->{$clusterid}->{mt} = scalar keys %{$clusterhash->{$clusterid}};    
-
-    my $splitbed_fileS = "tmp_".$tag.".split.start.bed";
-    my $splitbed_fileE = "tmp_".$tag.".split.end.bed";
-
-    open(SBEDS,">$splitbed_fileS") or abort(2,"Cannot open $splitbed_fileS: $!");
-    open(SBEDE,">$splitbed_fileE") or abort(2,"Cannot open $splitbed_fileE: $!");
-
-    for my $readid (keys %{$clusterhash->{$clusterid}}){
-      my $breakstart = $clusterhash->{$clusterid}->{$readid}->{breakstart};
-      my $breakend = $clusterhash->{$clusterid}->{$readid}->{breakend};
-      my $lenstart = $clusterhash->{$clusterid}->{$readid}->{lenstart};
-      my $lenend = $clusterhash->{$clusterid}->{$readid}->{lenend};
-
-      push(@{$clustercount->{$clusterid}->{starts}},$breakstart);
-      push(@{$clustercount->{$clusterid}->{ends}},$breakend);
-      push(@{$clustercount->{$clusterid}->{names}},$readid);
-      push(@{$clustercount->{$clusterid}->{lenstarts}},$lenstart);
-      push(@{$clustercount->{$clusterid}->{lenends}},$lenend);
-
-      print SBEDS "$refchr\t$breakstart\t$breakstart\n";
-      print SBEDE "$refchr\t$breakend\t$breakend\n";
-    }
-    close(SBEDS) or abort(2,"Cannot write $splitbed_fileS: $!");
-    close(SBEDE) or abort(2,"Cannot write $splitbed_fileE: $!");
-
-    run("sort -u -k2,2n -k3 $splitbed_fileS -o $splitbed_fileS");
-    run("sort -u -k2,2n -k3 $splitbed_fileE -o $splitbed_fileE");
-
-    my $intersectbed_fileS = "tmp_".$tag.".intersect.start.bed";
-    my $intersectbed_fileE = "tmp_".$tag.".intersect.end.bed";
-
-
-    run("$intersectBed -wo -sorted -a $nosplitbed_file -b $splitbed_fileS > $intersectbed_fileS");
-    open(IS,"<$intersectbed_fileS") or abort(2,"Cannot open $intersectbed_fileS: $!");
-    while(<IS>){
-      my $line = $_;
-      chomp($line);
-      my @crd = split(/\t/,$line);
-      my $start = $crd[1];
-      my $end = $crd[2];
-      my $name = $crd[3];
-      my $breakstart = $crd[5];
-      next if exists $clustercheckS->{$name};
-      my $diffstart = $breakstart - $start;
-      my $diffend = $end - $breakstart;
-      next if $diffstart <= $breakspan || $diffend <= $breakspan;
-      $clustercount->{$clusterid}->{wt1}++;
-      $clustercheckS->{$name}++;
-    }
-    close(IS) or abort(2,"Cannot read $intersectbed_fileS: $!");
-    unlink $splitbed_fileS,$intersectbed_fileS;
-
-    run("$intersectBed -wo -sorted -a $nosplitbed_file -b $splitbed_fileE > $intersectbed_fileE");
-    open(IE,"<$intersectbed_fileE") or abort(2,"Cannot open $intersectbed_fileE: $!");
-    while(<IE>){
-      my $line = $_;
-      chomp($line);
-      my @crd = split(/\t/,$line);
-      my $start = $crd[1];
-      my $end = $crd[2];
-      my $name = $crd[3];
-      my $breakend = $crd[5];
-      next if exists $clustercheckE->{$name};
-      my $diffstart = $breakend - $start;
-      my $diffend = $end - $breakend;
-      next if $diffstart <= $breakspan || $diffend <= $breakspan;
-      $clustercount->{$clusterid}->{wt2}++;
-      $clustercheckE->{$name}++;
-    }
-    close(IE) or abort(2,"Cannot read $intersectbed_fileE: $!");
-    unlink $splitbed_fileE,$intersectbed_fileE;
-  }
-  return $clustercount;
-}
-
-sub print_result{
-  my $clustercount = shift;
-  my $clusterfile = shift;
-  open(CF,">$clusterfile") or abort(2,"Cannot open $clusterfile: $!");
-
-  for my $clusterid(keys %{$clustercount}){
-    my $names = $clustercount->{$clusterid}->{names};
-    my $starts = $clustercount->{$clusterid}->{starts};
-    my $ends = $clustercount->{$clusterid}->{ends};
-    my $lenstarts = $clustercount->{$clusterid}->{lenstarts};
-    my $lenends = $clustercount->{$clusterid}->{lenends};
-    my $mt = $clustercount->{$clusterid}->{mt};
-    my $wt1 = 0;
-    $wt1 = $clustercount->{$clusterid}->{wt1} if exists $clustercount->{$clusterid}->{wt1};
-    my $wt2 = 0;
-    $wt2 = $clustercount->{$clusterid}->{wt2} if exists $clustercount->{$clusterid}->{wt2};
-    my $sum_wt = $wt1 + $wt2;
-    my $mean_wt = sprintf "%.0f",$sum_wt/2;
-
-    my $names_print = join("\,",@$names);
-    my $starts_print = join("\,",@$starts);
-    my $ends_print = join("\,",@$ends);
-
-    #if fragments overlap, then lenstart and and lenend are committed to NA
-    my $lenstarts_print = "NA";
-    my $lenends_print = "NA";
-    if(defined(@$lenstarts[0])){$lenstarts_print = join("\,",@$lenstarts);}
-    if(defined(@$lenends[0])){$lenends_print = join("\,",@$lenends);}
-
-    my $perc_hp = $mt*100/($mt+$mean_wt);
-
-    print CF "$clusterid\t$names_print\t$starts_print\t$ends_print\t$lenstarts_print\t$lenends_print\t$mt\t$mean_wt\t$perc_hp\n";
-  }
-  close(CF) or abort(2,"Cannot write $clusterfile: $!");
 }
