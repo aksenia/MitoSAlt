@@ -242,8 +242,8 @@ if(file.info(clsfile)$size>0){
     if(length(unique(res$cluster))!=n.clusters){
         stop(n.clusters-length(unique(res$cluster))," of ",n.clusters," clusters in ",clsfile," have no reads in ",bpfile,call.=FALSE)
     }
-    #BYTE ORDER OF CLUSTER ID, THE SAME IN EVERY LOCALE
-    res<-res[order(res$cluster,method="radix"),]
+    #BYTE ORDER OF CLUSTER ID, THEN D-LOOP VALUE (no BEFORE yes): THE SAME IN EVERY LOCALE; merge() LEAVES TIES IN NO FIXED ORDER
+    res<-res[order(res$cluster,res$dloop,method="radix"),]
     res$delsize<-res$del.end.median-res$del.start.median
     res[res$dloop=="yes",]$delsize<-(mlength-res[res$dloop=="yes",]$del.end.median)+res[res$dloop=="yes",]$del.start.median
 
