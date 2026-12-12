@@ -234,15 +234,18 @@ if($i_del eq 'yes'){
   
   my $check_paired = &check_paired($infile);
   print scalar(localtime).": Build split read hash\n";
-    $hash = &build_hash($infile,$check_paired);
+    $hash = &build_hash($infile,$check_paired,$score_threshold,$mismap_threshold);
   abort(3,"No alignments in $infile passed the score and mismap thresholds") unless $hash && %$hash;
-  &remove_duplicates();
+  &remove_duplicates($hash);
 
   print scalar(localtime).": Generate non-split read BED\n";
   my $nosplitbed_file = &print_bed($hash,$tag,$refchr);
 
   print scalar(localtime).": Process hash to get best deletion/duplication candidates\n";
-  my $delhash = &process_hash($hash,$bedfile,$breakpointfile,$msize,$tag);
+  my %split_opt = (msize => $msize, refchr => $refchr, dloop1 => $dloop1, dloop2 => $dloop2, split_length => $split_length,
+                   deletion_threshold_min => $deletion_threshold_min, deletion_threshold_max => $deletion_threshold_max,
+                   paired_distance => $paired_distance, split_distance_threshold => $split_distance_threshold);
+  my $delhash = &process_hash($hash,$bedfile,$breakpointfile,$tag,\%split_opt);
   summary_set(split_reads => count_lines($breakpointfile));
 
   print scalar(localtime).": Build split read clusters\n";
@@ -307,6 +310,8 @@ sub check_paired{
 sub build_hash{
   my $file = shift;
   my $check_paired = shift;
+  my $score_threshold = shift;
+  my $mismap_threshold = shift;
 
   open(IN, "gunzip -c $file |") or abort(2,"Cannot read $file: $!");
   my $hash;
@@ -368,6 +373,7 @@ sub build_hash{
 }
 
 sub remove_duplicates{
+  my $hash = shift;
   my $check_duplicates;
 
   for my $id (keys %{$hash}){
@@ -441,11 +447,13 @@ sub process_hash{
   my $hash = shift;
   my $bedfile = shift;
   my $breakpointfile = shift;
-  my $size = shift;
   my $tag = shift;
+  my $opt = shift;
+  my ($msize,$refchr,$dloop1,$dloop2,$split_length,$deletion_threshold_min,$deletion_threshold_max,$paired_distance,$split_distance_threshold) =
+    @{$opt}{qw(msize refchr dloop1 dloop2 split_length deletion_threshold_min deletion_threshold_max paired_distance split_distance_threshold)};
   my $bps = "tmp_".$tag."_bps.bed";
   my $bpe = "tmp_".$tag."_bpe.bed";
-  my $delhash=&process_hash1($hash,$bedfile,$breakpointfile,$msize,$bps,$bpe);
+  my $delhash=&process_hash1($hash,$bedfile,$breakpointfile,$bps,$bpe,$opt);
 
   for my $id (keys %{$hash}){
     #print $id."\n";
@@ -501,7 +509,7 @@ sub process_hash{
 
       #PRINT SPLIT READ IN BED FORMAT
       my @read_scores = @{$hash->{$id}->{$read}->{scores}};
-      my @len = &generate_bed($id,$read,\@read_starts,\@read_ends,\@read_lengths,\@read_scores,$read_strands[0]);
+      my @len = &generate_bed($id,$read,\@read_starts,\@read_ends,\@read_lengths,\@read_scores,$read_strands[0],$refchr,$msize);
 
       my $readid = $id."_".$read;
       my $clusterid = "cluster_".$count;
@@ -534,9 +542,11 @@ sub process_hash1{
   my $hash = shift;
   my $bedfile = shift;
   my $breakpointfile = shift;
-  my $size = shift;
   my $bps = shift;
   my $bpe = shift;
+  my $opt = shift;
+  my ($msize,$refchr,$split_length,$deletion_threshold_min,$deletion_threshold_max,$paired_distance,$split_distance_threshold) =
+    @{$opt}{qw(msize refchr split_length deletion_threshold_min deletion_threshold_max paired_distance split_distance_threshold)};
 
   my $delhash;
   my $skipped = 0;
@@ -652,7 +662,7 @@ sub process_hash1{
         next if $split_distance > $split_distance_threshold;
 
         #PRINT SPLIT READ IN BED FORMAT
-        my @len = &generate_bed1($id,$read,\@read_startsN,\@read_endsN,\@read_lengthsN,\@read_scoresN,$read_strandsN[0]);
+        my @len = &generate_bed1($id,$read,\@read_startsN,\@read_endsN,\@read_lengthsN,\@read_scoresN,$read_strandsN[0],$refchr);
         my $readid = $id."_".$read;
         my $clusterid = "cluster_".$count;
         $delhash->{$readid}->{breakstart}=$start;
@@ -810,10 +820,9 @@ sub generate_bed{
   my $lengths = shift;
   my $scores = shift;
   my $strand = shift;
-  
-  my $size = shift;
-  my $bstart = shift;
-  my $bend = shift;
+  my $refchr = shift;
+  my $msize = shift;
+  my ($size,$bstart,$bend);
   my @len;
 
   my $start;
@@ -911,6 +920,7 @@ sub generate_bed1{
   my $lengths = shift;
   my $scores = shift;
   my $strand = shift;
+  my $refchr = shift;
   my @len;
 
   my $start;
