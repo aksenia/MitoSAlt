@@ -125,6 +125,27 @@ my $cn_config = write_config($cn, cn_mt => 'yes', gsize => "$cn/nuclear.size",
 is $rc, 3, 'MT reads only with cn_mt = yes: exit 3';
 like $out, qr/if the input holds only MT reads, set cn_mt = no/, 'MT reads only with cn_mt = yes: message';
 
+# MT reads plus 400 pairs from the nuclear contig with cn_mt = yes: MT and nuclear depth written
+# (random regions, so only the rows are checked, not the values; the nuclear row is grouped by region size)
+my ($chr1) = do { local $/; open my $in, '<', "$cn/ref/nu.fa" or die $!; <$in> } =~ />chr1\n([ACGT\n]+)/;
+$chr1 =~ s/\n//g;
+my @starts = map { int rand(length($chr1) - 400) } 1 .. 400;
+for my $mate (1, 2) {
+  my @nu = map {
+    my $seq = $mate == 1 ? substr($chr1, $starts[$_], 151) : reverse(substr($chr1, $starts[$_] + 249, 151));
+    $seq =~ tr/ACGT/TGCA/ if $mate == 2;
+    sprintf "\@n%06d/%d\n%s\n+\n%s\n", $_ + 1, $mate, $seq, 'J' x 151;
+  } 0 .. $#starts;
+  write_gz("$dir/reads/cn_R$mate.fq.gz", read_gz("$dir/reads/neg_R$mate.fq.gz"), @nu);
+}
+my $cn_ok = workdir();
+($rc, $out) = run_mitosalt($cn_ok, 'MitoSAlt.pl', $cn_config, "$dir/reads/cn_R1.fq.gz", "$dir/reads/cn_R2.fq.gz", 'cn');
+is $rc, 0, 'MT and nuclear reads with cn_mt = yes: exit 0' or diag $out;
+open $fh, '<', "$cn_ok/indel/cn.cnmt.txt" or die $!;
+my @cnmt = map { (split /\t/)[0] } <$fh>;
+close $fh or die $!;
+is_deeply \@cnmt, ['# chrom', 'MT', '1000'], 'MT and nuclear reads with cn_mt = yes: header, MT row, nuclear row keyed by region size';
+
 # gsize contig names that the reference does not have stop the run before mapping
 open $fh, '>', "$cn/nuclear.size" or die $!;
 print {$fh} "1\t20000\n";
