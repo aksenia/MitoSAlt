@@ -163,7 +163,12 @@ sub process_hash{
   my ($msize,$refchr,$dloop1,$dloop2,$split_length,$deletion_threshold_min,$deletion_threshold_max,$paired_distance,$split_distance_threshold) =
     @{$opt}{qw(msize refchr dloop1 dloop2 split_length deletion_threshold_min deletion_threshold_max paired_distance split_distance_threshold)};
   my %out;
-  my $delhash=&process_hash1($hash,$bedfile,$breakpointfile,$bps,$bpe,$opt,\%out);
+  open($out{bp},'>',$breakpointfile) or fail(2,"Cannot open $breakpointfile: $!");
+  open($out{bed},'>',$bedfile) or fail(2,"Cannot open $bedfile: $!");
+  open($out{bps},'>',$bps) or fail(2,"Cannot open $bps: $!");
+  open($out{bpe},'>',$bpe) or fail(2,"Cannot open $bpe: $!");
+  #READS IN THREE PIECES FIRST, THEN READS IN TWO
+  my $delhash = process_hash1($hash,$opt,\%out);
 
   for my $id (keys %{$hash}){
     for my $read(keys %{$hash->{$id}}){
@@ -241,10 +246,6 @@ sub process_hash{
 
 sub process_hash1{
   my $hash = shift;
-  my $bedfile = shift;
-  my $breakpointfile = shift;
-  my $bps = shift;
-  my $bpe = shift;
   my $opt = shift;
   my $out = shift;
   my ($msize,$refchr,$split_length,$deletion_threshold_min,$deletion_threshold_max,$paired_distance,$split_distance_threshold) =
@@ -252,11 +253,7 @@ sub process_hash1{
 
   my $delhash;
   my $skipped = 0;
- 
-  open($out->{bp},'>',$breakpointfile) or fail(2,"Cannot open $breakpointfile: $!");
-  open($out->{bed},'>',$bedfile) or fail(2,"Cannot open $bedfile: $!");
-  open($out->{bps},'>',$bps) or fail(2,"Cannot open $bps: $!");
-  open($out->{bpe},'>',$bpe) or fail(2,"Cannot open $bpe: $!");
+
 
   for my $id (keys %{$hash}){
     for my $read(keys %{$hash->{$id}}){
