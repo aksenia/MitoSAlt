@@ -199,7 +199,7 @@ sub process_hash{
       my $max_end = max @{$hash->{$id}->{$read}->{ends}};
       next if $min_start <= $dloop1 && $max_end >= $dloop2;   
 
-      my ($size) = &get_frag_distance(\@read_starts,\@read_ends,$read_check,$msize);
+      my ($size) = get_frag_distance(\@read_starts,\@read_ends,$read_check,$msize);
       next if $size < $deletion_threshold_min;
       next if $size > $deletion_threshold_max;
       next if $read_strands[0] ne $read_strands[1];#SPLIT READS IN OPPOSITE STRANDS MAY INDICATE INVERSION
@@ -210,16 +210,15 @@ sub process_hash{
       $pair = 1 if $read == 2;
       $pair = 2 if $read == 1;
       my $paired_support = 'no';
-      my $distance_paired_support = &paired_support($hash,$id,$read,$pair);
+      my $distance_paired_support = paired_support($hash,$id,$read,$pair);
       $paired_support = 'yes' if $distance_paired_support <= $paired_distance;
 
       #LOOK FOR SPLIT READS WITH LARGE UNMAPPED AREA
-      my ($split_distance) = &get_split_distance(\@read_local_starts,\@read_lengths);
+      my ($split_distance) = get_split_distance(\@read_local_starts,\@read_lengths);
       next if $split_distance > $split_distance_threshold;
 
       #PRINT SPLIT READ IN BED FORMAT
-      my @read_scores = @{$hash->{$id}->{$read}->{scores}};
-      my @len = &generate_bed($id,$read,\@read_starts,\@read_ends,\@read_lengths,\@read_scores,$read_strands[0],$refchr,$msize,$out{bed});
+      my @len = generate_bed($name,$hash->{$id}->{$read},$refchr,$msize,$out{bed});
 
       my $readid = $id."_".$read;
       $delhash->{$readid}->{breakstart}=$len[2];
@@ -338,7 +337,7 @@ sub process_hash1{
         my $read_check = 'no';
         if($read_startsN[0]<$read_startsN[1] && $read_local_startsN[0]>$read_local_startsN[1]){$read_check = 'yes';}
         elsif($read_startsN[0]>$read_startsN[1] && $read_local_startsN[0]<$read_local_startsN[1]){$read_check = 'yes';}
-        my ($size,$start,$end) = &get_frag_distance(\@read_startsN,\@read_endsN,$read_check,$msize);
+        my ($size,$start,$end) = get_frag_distance(\@read_startsN,\@read_endsN,$read_check,$msize);
         next if $size < $deletion_threshold_min;
         next if $size > $deletion_threshold_max;
 
@@ -347,18 +346,18 @@ sub process_hash1{
         $pair = 1 if $read == 2;
         $pair = 2 if $read == 1;
         my $paired_support = 'no';
-        my $distance_paired_support = &paired_support($hash,$id,$read,$pair);
+        my $distance_paired_support = paired_support($hash,$id,$read,$pair);
         $paired_support = 'yes' if $distance_paired_support <= $paired_distance;
 
         $start = 1 if $start == 0;
         $end = 1 if $end == 0;   
 
         #LOOK FOR SPLIT READS WITH LARGE UNMAPPED AREA
-        my ($split_distance) = &get_split_distance(\@read_local_startsN,\@read_lengthsN);
+        my ($split_distance) = get_split_distance(\@read_local_startsN,\@read_lengthsN);
         next if $split_distance > $split_distance_threshold;
 
         #PRINT SPLIT READ IN BED FORMAT
-        my @len = &generate_bed1($id,$read,\@read_startsN,\@read_endsN,\@read_lengthsN,\@read_scoresN,$read_strandsN[0],$refchr,$out->{bed});
+        my @len = generate_bed1($name,{starts => \@read_startsN, ends => \@read_endsN, lengths => \@read_lengthsN, scores => \@read_scoresN, strands => \@read_strandsN},$refchr,$out->{bed});
         my $readid = $id."_".$read;
         $delhash->{$readid}->{breakstart}=$start;
         $delhash->{$readid}->{breakend}=$end;
@@ -503,33 +502,18 @@ sub get_split_distance{
 
 #GENERATE A BED FILE FOR THE SPLIT READS FOR IGV VISUALIZATION
 sub generate_bed{
-  my $id = shift;
-  my $read = shift;
-  my $starts = shift;
-  my $ends = shift;
-  my $lengths = shift;
-  my $scores = shift;
-  my $strand = shift;
-  my $refchr = shift;
-  my $msize = shift;
-  my $bed = shift;
+  my ($name,$pieces,$refchr,$msize,$bed) = @_;
   my ($size,$bstart,$bend);
   my @len;
 
   my $start;
   my $end;
 
-  my $frag1_start = @{$starts}[0];
-  my $frag2_start = @{$starts}[1];
-
-  my $frag1_end = @{$ends}[0];
-  my $frag2_end = @{$ends}[1];
-
-  my $frag1_length = @{$lengths}[0];
-  my $frag2_length = @{$lengths}[1];
-
-  my $frag1_score = @{$scores}[0];
-  my $frag2_score = @{$scores}[1];
+  my ($frag1_start,$frag2_start) = @{$pieces->{starts}};
+  my ($frag1_end,$frag2_end) = @{$pieces->{ends}};
+  my ($frag1_length,$frag2_length) = @{$pieces->{lengths}};
+  my ($frag1_score,$frag2_score) = @{$pieces->{scores}};
+  my $strand = $pieces->{strands}[0];
   my $score = int(($frag1_score+$frag2_score)/2);
 
   if($frag1_start > $frag2_end && $strand eq '-'){
@@ -540,7 +524,7 @@ sub generate_bed{
     $size = $frag1_start - $frag2_end;
     my $block_start=$frag1_start-$start;
     $start = 1 if $start == 0;$end = 1 if $end == 0;$bstart = 1 if $bstart == 0;$bend = 1 if $bend == 0;
-    print $bed "$refchr\t$start\t$end\t$id\_$read\t$score\t$strand\t$start\t$end\t0\t2\t$frag2_length\,$frag1_length\t0\,$block_start\n";  
+    print $bed "$refchr\t$start\t$end\t$name\t$score\t$strand\t$start\t$end\t0\t2\t$frag2_length\,$frag1_length\t0\,$block_start\n";  
     @len = ($frag2_length,$frag1_length,$bstart,$bend,$size);
   }
   elsif($frag1_start > $frag2_end && $strand eq '+'){
@@ -551,7 +535,7 @@ sub generate_bed{
     $size = 1 + $msize- $frag1_end + $frag2_start;
     my $block_start=$frag1_start-$start;
     $start = 1 if $start == 0;$end = 1 if $end == 0;$bstart = 1 if $bstart == 0;$bend = 1 if $bend == 0;
-    print $bed "$refchr\t$start\t$end\t$id\_$read\t$score\t$strand\t$start\t$end\t0\t2\t$frag2_length\,$frag1_length\t0\,$block_start\n"; 
+    print $bed "$refchr\t$start\t$end\t$name\t$score\t$strand\t$start\t$end\t0\t2\t$frag2_length\,$frag1_length\t0\,$block_start\n"; 
     @len = ($frag1_length,$frag2_length,$bstart,$bend,$size);
   }
   elsif($frag2_start > $frag1_end && $strand eq '+'){
@@ -562,7 +546,7 @@ sub generate_bed{
     $size = $frag2_start - $frag1_end;
     my $block_start=$frag2_start-$start;
     $start = 1 if $start == 0;$end = 1 if $end == 0;$bstart = 1 if $bstart == 0;$bend = 1 if $bend == 0;
-    print $bed "$refchr\t$start\t$end\t$id\_$read\t$score\t$strand\t$start\t$end\t0\t2\t$frag1_length\,$frag2_length\t0\,$block_start\n";  
+    print $bed "$refchr\t$start\t$end\t$name\t$score\t$strand\t$start\t$end\t0\t2\t$frag1_length\,$frag2_length\t0\,$block_start\n";  
     @len = ($frag1_length,$frag2_length,$bstart,$bend,$size);
   }
   elsif($frag2_start > $frag1_end && $strand eq '-'){
@@ -573,7 +557,7 @@ sub generate_bed{
     $size = 1 + $msize - $frag2_end + $frag1_start;
     my $block_start=$frag2_start-$start;
     $start = 1 if $start == 0;$end = 1 if $end == 0;$bstart = 1 if $bstart == 0;$bend = 1 if $bend == 0;
-    print $bed "$refchr\t$start\t$end\t$id\_$read\t$score\t$strand\t$start\t$end\t0\t2\t$frag1_length\,$frag2_length\t0\,$block_start\n";  
+    print $bed "$refchr\t$start\t$end\t$name\t$score\t$strand\t$start\t$end\t0\t2\t$frag1_length\,$frag2_length\t0\,$block_start\n";  
     @len = ($frag2_length,$frag1_length,$bstart,$bend,$size);
   }
   elsif($frag2_start < $frag1_end && $strand eq '+'){
@@ -584,7 +568,7 @@ sub generate_bed{
     $size = $msize - $frag1_end + $frag2_start;
     my $block_start=$frag1_end-$start;
     $start = 1 if $start == 0;$end = 1 if $end == 0;$bstart = 1 if $bstart == 0;$bend = 1 if $bend == 0;
-    print $bed "$refchr\t$start\t$end\t$id\_$read\t$score\t$strand\t$start\t$end\t0\t2\t$frag1_length\,$frag2_length\t0\,$block_start\n";  
+    print $bed "$refchr\t$start\t$end\t$name\t$score\t$strand\t$start\t$end\t0\t2\t$frag1_length\,$frag2_length\t0\,$block_start\n";  
     @len = ($frag2_length,$frag1_length,$bstart,$bend,$size);
   }  
   elsif($frag1_start < $frag2_end && $strand eq '-'){
@@ -595,7 +579,7 @@ sub generate_bed{
     $size = $msize - $frag2_end + $frag1_start;
     my $block_start=$frag2_end-$start;
     $start = 1 if $start == 0;$end = 1 if $end == 0;$bstart = 1 if $bstart == 0;$bend = 1 if $bend == 0;
-    print $bed "$refchr\t$start\t$end\t$id\_$read\t$score\t$strand\t$start\t$end\t0\t2\t$frag1_length\,$frag2_length\t0\,$block_start\n";  
+    print $bed "$refchr\t$start\t$end\t$name\t$score\t$strand\t$start\t$end\t0\t2\t$frag1_length\,$frag2_length\t0\,$block_start\n";  
     @len = ($frag2_length,$frag1_length,$bstart,$bend,$size);
   }  
 
@@ -604,45 +588,31 @@ sub generate_bed{
 
 #GENERATE A BED FILE FOR THE SPLIT READS FOR IGV VISUALIZATION (reads which split twice, once due to deletion/duplication and once due to genome circularity)
 sub generate_bed1{
-  my $id = shift;
-  my $read = shift;
-  my $starts = shift;
-  my $ends = shift;
-  my $lengths = shift;
-  my $scores = shift;
-  my $strand = shift;
-  my $refchr = shift;
-  my $bed = shift;
+  my ($name,$pieces,$refchr,$bed) = @_;
   my @len;
 
   my $start;
   my $end;
 
-  my $frag1_start = @{$starts}[0];
-  my $frag2_start = @{$starts}[1];
-
-  my $frag1_end = @{$ends}[0];
-  my $frag2_end = @{$ends}[1];
-
-  my $frag1_length = @{$lengths}[0];
-  my $frag2_length = @{$lengths}[1];
-
-  my $frag1_score = @{$scores}[0];
-  my $frag2_score = @{$scores}[1];
+  my ($frag1_start,$frag2_start) = @{$pieces->{starts}};
+  my ($frag1_end,$frag2_end) = @{$pieces->{ends}};
+  my ($frag1_length,$frag2_length) = @{$pieces->{lengths}};
+  my ($frag1_score,$frag2_score) = @{$pieces->{scores}};
+  my $strand = $pieces->{strands}[0];
   my $score = int(($frag1_score+$frag2_score)/2);
 
   if($frag1_start > $frag2_end){
     $start = $frag2_start;
     $end = $frag1_end;
     my $block_start=$frag1_start-$start;
-    print $bed "$refchr\t$start\t$end\t$id\_$read\t$score\t$strand\t$start\t$end\t0\t2\t$frag2_length\,$frag1_length\t0\,$block_start\n";  
+    print $bed "$refchr\t$start\t$end\t$name\t$score\t$strand\t$start\t$end\t0\t2\t$frag2_length\,$frag1_length\t0\,$block_start\n";  
     @len = ($frag2_length,$frag1_length);
   }
   elsif($frag2_start > $frag1_end){
     $start = $frag1_start;
     $end = $frag2_end; 
     my $block_start=$frag2_start-$start;
-    print $bed "$refchr\t$start\t$end\t$id\_$read\t$score\t$strand\t$start\t$end\t0\t2\t$frag1_length\,$frag2_length\t0\,$block_start\n";  
+    print $bed "$refchr\t$start\t$end\t$name\t$score\t$strand\t$start\t$end\t0\t2\t$frag1_length\,$frag2_length\t0\,$block_start\n";  
     @len = ($frag1_length,$frag2_length);
   }
   return @len;
@@ -685,9 +655,9 @@ Settings: msize, refchr, dloop1, dloop2, split_length, deletion_threshold_min, d
 
 Event size and breakpoints of two pieces; unaligned bases between the pieces in the read; distance of the mate to the pieces (1000 without a mate).
 
-=item generate_bed(...), generate_bed1(...)
+=item generate_bed($name, \%pieces, $refchr, $msize, $bed_fh), generate_bed1($name, \%pieces, $refchr, $bed_fh)
 
-Internal, not exported. Write the BED line of a split read and return the piece lengths (and for C<generate_bed> the breakpoints and size).
+Internal, not exported. C<\%pieces> has the shape of a read in C<build_hash> (starts, ends, lengths, scores, strands; the first two pieces are used). Write the BED line of a split read and return the piece lengths (and for C<generate_bed> the breakpoints and size).
 
 =back
 
