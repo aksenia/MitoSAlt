@@ -36,7 +36,6 @@ sub build_hash{
 
     my @elements = split(" ",$line);
     my $score = $elements[0];
-    my $chr = $elements[1];
 
     my $start = $elements[2];
     my $length = $elements[3];
@@ -66,7 +65,6 @@ sub build_hash{
     #SAME ALIGNMENT TWICE FOR ONE MATE; THE OTHER MATE MAY ALIGN AT THE SAME PLACE
     next if exists $check_hash->{$id}->{"$mate:$start:$length"};
     $check_hash->{$id}->{"$mate:$start:$length"}++;
-    #print "$id\t$mate\t$start\t$end\t$strand\t$len\t$score\t$eval\n"; 
 
     #FILTER BY SCORE AND MISMAP PROBABILITY
     next if $score < $score_threshold;
@@ -138,7 +136,6 @@ sub print_bed{
   my $filename  = "tmp_".$tag."_nosplit.bed";
   open(my $abed,">$filename") or fail(2,"Cannot open $filename: $!");
   for my $id (keys %{$hash}){
-     #print $id."\n";
  
     for my $read(keys %{$hash->{$id}}){
       my $name = $id."_".$read;
@@ -169,13 +166,11 @@ sub process_hash{
   my $delhash=&process_hash1($hash,$bedfile,$breakpointfile,$bps,$bpe,$opt,\%out);
 
   for my $id (keys %{$hash}){
-    #print $id."\n";
     for my $read(keys %{$hash->{$id}}){
       #CHECK IF READ IS SPLIT ALIGNED
       my $name = $id."_".$read;
       my $count = @{$hash->{$id}->{$read}->{starts}};
       next unless $count == 2;
-      #next unless $name eq 'C1LUFACXX130228:4:1312:19820:41898_1';
       #CHECK IF THE SPLIT READ FRAGMENTS ARE ABOVE LENGTH THRESHOLD
       my $min_len = min @{$hash->{$id}->{$read}->{lengths}};
       next unless $min_len >= $split_length;
@@ -199,14 +194,11 @@ sub process_hash{
       my $max_end = max @{$hash->{$id}->{$read}->{ends}};
       next if $min_start <= $dloop1 && $max_end >= $dloop2;   
 
-      my ($size,$start,$end) = &get_frag_distance(\@read_starts,\@read_ends,$read_check,$msize);
+      my ($size) = &get_frag_distance(\@read_starts,\@read_ends,$read_check,$msize);
       next if $size < $deletion_threshold_min;
       next if $size > $deletion_threshold_max;
       next if $read_strands[0] ne $read_strands[1];#SPLIT READS IN OPPOSITE STRANDS MAY INDICATE INVERSION
-      #print "$name\t$start\t$end\t$size\n";
 
-      $start = 1 if $start == 0;
-      $end = 1 if $end == 0;   
 
       #CHECK IF PAIRED READ EXISTS AND ITS ALIGNMENT POSITION SUPPORTS THE SPLIT READ
       my $pair;
@@ -225,16 +217,12 @@ sub process_hash{
       my @len = &generate_bed($id,$read,\@read_starts,\@read_ends,\@read_lengths,\@read_scores,$read_strands[0],$refchr,$msize,$out{bed});
 
       my $readid = $id."_".$read;
-      my $clusterid = "cluster_".$count;
       $delhash->{$readid}->{breakstart}=$len[2];
       $delhash->{$readid}->{breakend}=$len[3];
-      $delhash->{$readid}->{breaksize}=$len[4];
-      $delhash->{$readid}->{readcheck}=$read_check;
       $delhash->{$readid}->{lenstart}=$len[0];
       $delhash->{$readid}->{lenend}=$len[1];
       
-      $start = $len[2];
-      $end = $len[3];
+      my ($start,$end) = @len[2,3];
       $size = $len[4];
 
       print {$out{bp}} "$refchr\t$name\t$size\t$start\t$end\t$read_lengths[0]\t$read_lengths[1]\t$paired_support\t$distance_paired_support\t$read_check\n";
@@ -271,7 +259,6 @@ sub process_hash1{
   open($out->{bpe},">$bpe") or fail(2,"Cannot open $bpe: $!");
 
   for my $id (keys %{$hash}){
-    #print $id."\n";
     for my $read(keys %{$hash->{$id}}){
       #CHECK IF READ IS SPLIT ALIGNED
       my $name = $id."_".$read;
@@ -291,7 +278,6 @@ sub process_hash1{
       my $count_read_strands = keys(%strands);
       next unless $count_read_strands == 1;
 
-      my $as=join(';',@read_starts);my $ae=join(';',@read_ends);my $asr=join(';',@read_strands);my $als=join(';',@read_local_starts);
       my @pos = (1000,1000,1000,1000);
       #CHECK FOR FALSE SPLITS AT ORIGIN WITH A REAL DELETION
       $pos[0] = 0 if grep {$_ == 0} @read_starts;
@@ -299,7 +285,6 @@ sub process_hash1{
       $pos[2] = 0 if grep {$_ == 0} @read_ends;
       $pos[3] = $msize if grep {$_ == $msize} @read_ends;
 
-      #print "$name\t$as\t$ae\t$asr\t$als\t$pos[0]\t$pos[1]\t$pos[2]\t$pos[3]\n";
       if(($pos[0] != 1000||$pos[1] != 1000)&&($pos[2] != 1000||$pos[3] != 1000)){
         my $sort_hash;
         for(my $i=0;$i<3;$i++){
@@ -378,17 +363,11 @@ sub process_hash1{
         #PRINT SPLIT READ IN BED FORMAT
         my @len = &generate_bed1($id,$read,\@read_startsN,\@read_endsN,\@read_lengthsN,\@read_scoresN,$read_strandsN[0],$refchr,$out->{bed});
         my $readid = $id."_".$read;
-        my $clusterid = "cluster_".$count;
         $delhash->{$readid}->{breakstart}=$start;
         $delhash->{$readid}->{breakend}=$end;
-        $delhash->{$readid}->{breaksize}=$size;
-        $delhash->{$readid}->{readcheck}=$read_check;
         $delhash->{$readid}->{lenstart}=$len[0];
         $delhash->{$readid}->{lenend}=$len[1];
         
-        #$start = $len[2];
-        #$end = $len[3];
-        #$size = $len[4];
 
         print {$out->{bp}} "$refchr\t$name\t$size\t$start\t$end\t$read_lengthsN[0]\t$read_lengthsN[1]\t$paired_support\t$distance_paired_support\t$read_check\n";
         print {$out->{bps}} "$refchr\t$start\t$start\t$name\t0\t+\n" if $read_check eq 'no';

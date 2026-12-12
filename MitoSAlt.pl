@@ -75,7 +75,6 @@ my $hisat2 = $User_Preferences->{hisat2};
 my $lastal = $User_Preferences->{lastal};
 my $lastsp = $User_Preferences->{lastsp};
 my $mfcv = $User_Preferences->{mfcv};
-my $b2fq = $User_Preferences->{b2fq};
 my $reformat = $User_Preferences->{reformat};
 my $samtools = $User_Preferences->{samtools};
 my $sambamba = $User_Preferences->{sambamba};
