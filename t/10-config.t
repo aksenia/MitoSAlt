@@ -39,6 +39,18 @@ for my $script (qw(MitoSAlt.pl MitoSAlt_SE.pl)) {
   }
 }
 
+# refchr must be a contig of the MT index (e.g. MT, not chrM)
+{
+  my $dir = workdir();
+  open my $fh, '>', "$dir/mt.fa.fai" or die $!;
+  print {$fh} "MT\t16569\t4\t70\t71\n";
+  close $fh or die $!;
+  my $config = write_config($dir, refchr => 'chrM', mtfaindex => "$dir/mt.fa.fai");
+  my ($rc, $out) = run_mitosalt($dir, 'MitoSAlt.pl', $config, $fq, $fq, 's1');
+  is $rc, 1, 'MitoSAlt.pl: refchr not in the MT index: exit 1';
+  like $out, qr/refchr 'chrM' is not a contig in \S*mt\.fa\.fai/, 'MitoSAlt.pl: refchr not in the MT index: message';
+}
+
 # Paired-end unless --single-end (or --se) is given; the argument count must match the mode
 my $dir = workdir();
 my $config = write_config($dir);
