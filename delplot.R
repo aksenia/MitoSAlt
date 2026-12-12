@@ -429,7 +429,7 @@ if(file.info(clsfile)$size>0){
         res$del.end.min <- NULL
         res$del.end.max <- NULL
         
-        res$perc <- format(round(res$perc, 4), nsmall = 4)
+        res$perc <- sprintf("%.4f", res$perc)
         
         res <- within(res, {
             del.start.median <- ifelse(final.event == "del", del.start.median+1, del.start.median+1)
