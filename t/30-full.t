@@ -53,6 +53,7 @@ for my $run (@runs) {
     my ($rc, $out) = run_mitosalt($work, $script, $run_config, @$fastq, $scenario);
     is $rc, 0, 'exit 0' or diag $out;
     ok -s "$work/tab/$scenario.tab.gz", 'tab file written';
+    is_deeply [glob("$work/tmp*")], [], 'rmtmp = yes: temporary files removed';
 
     my $rows = read_tsv("$work/indel/$scenario.tsv");
     is scalar @$rows, scalar @{$events->{$scenario}}, 'number of events';

@@ -68,117 +68,52 @@ my @tmp_cn = ("tmp_random_$tag.bed","tmp_random_$tag.cov");
 my @leftover = grep {-e} @tmp_sample,@tmp_nu,@tmp_cn;
 warn "Temporary files from an earlier run of $tag found, this run overwrites them: @leftover\n" if @leftover;
 
-my $User_Preferences = read_config($config_file,$single_end);
-
-#PROGRAMS
-my $hisat2 = $User_Preferences->{hisat2};
-my $lastal = $User_Preferences->{lastal};
-my $lastsp = $User_Preferences->{lastsp};
-my $mfcv = $User_Preferences->{mfcv};
-my $reformat = $User_Preferences->{reformat};
-my $samtools = $User_Preferences->{samtools};
-my $sambamba = $User_Preferences->{sambamba};
-my $gcov = $User_Preferences->{gcov};
-my $intersectBed = $User_Preferences->{intersectBed};
-my $sortBed = $User_Preferences->{sortBed};
-my $clusterBed = $User_Preferences->{clusterBed};
-my $randomBed = $User_Preferences->{randomBed};
-my $groupBy = $User_Preferences->{groupBy};
-my $bg2bw = $User_Preferences->{bg2bw};
-
-#DATABASES
-my $hsindex = $User_Preferences->{hsindex};
-my $faindex = $User_Preferences->{faindex};
-my $lastindex = $User_Preferences->{lastindex};
-my $mtfaindex = $User_Preferences->{mtfaindex};
-my $gsize = $User_Preferences->{gsize};
-my $MT_fasta = $User_Preferences->{MT_fasta};
-
-#COMPUTATION
-my $threads = $User_Preferences->{threads};
-#OPTIONAL: JAVA HEAP IN GB FOR BBMAP REFORMAT (ENRICHED MODE), DEFAULT 100
-my $javamem = $User_Preferences->{javamem};
-
-#MITOCHONDRIA FEATURES
-my $refchr = $User_Preferences->{refchr};
-my $msize = $User_Preferences->{msize};
-my $orihs = $User_Preferences->{orihs};
-my $orihe = $User_Preferences->{orihe};
-my $orils = $User_Preferences->{orils};
-my $orile = $User_Preferences->{orile};
-my $exclude = $User_Preferences->{exclude};
-my $dloop1 = $exclude;
-my $dloop2 = $msize - $exclude;
-my $hash;
-
-#SCORING AND FILTERING FEATURES
-my $score_threshold = $User_Preferences->{score_threshold};
-my $mismap_threshold = $User_Preferences->{mismap_threshold};
-my $split_length = $User_Preferences->{split_length};
-my $paired_distance = $User_Preferences->{paired_distance};
-my $deletion_threshold_min = $User_Preferences->{deletion_threshold_min};
-my $deletion_threshold_max = $User_Preferences->{deletion_threshold_max};
-my $breakthreshold = $User_Preferences->{breakthreshold};
-my $cluster_threshold =  $User_Preferences->{cluster_threshold};
-my $breakspan = $User_Preferences->{breakspan};
-my $hplimit = $User_Preferences->{hplimit};
-my $flank = $User_Preferences->{flank};
-my $split_distance_threshold = $User_Preferences->{split_distance_threshold};
-
-#STEPS
-my $dna = $User_Preferences->{dna}; #USE SPECIFIC HISAT PARAMETERS FOR DNA AND RNA SEQUENCING
-my $enriched = $User_Preferences->{enriched}; #IF THE SEQUENCING IS MITOCHONDRIAL DNA ENRICHED THEN SKIP THE INITIAL NUCLEAR GENOME ALIGNMENT STEP
-my $nu_mt = $User_Preferences->{nu_mt}; #MAPPING TO NUCLEAR AND MITOCHONDRIAL GENOME WITH BOWTIE2
-my $rmtmp = $User_Preferences->{rmtmp}; #REMOVE TEMPORARY FILES
-my $o_mt = $User_Preferences->{o_mt}; #MITOCHONDRIAL READ EXTRACTION AND REMAPPING TO ONLY MITOCHONDRIAL GENOME WITH LASTAL
-my $i_del = $User_Preferences->{i_del}; #IDENTIFICATION AND CLUSTERING OF DELETIONS/DUPLICATIONS
-my $cn_mt = $User_Preferences->{cn_mt}; #ESTIMATION OF MT DNA COPY NUMBER
-
-check_steps($User_Preferences,$config_file);
-
-check_setup($User_Preferences, single_end => $single_end, p1 => $p1, p2 => $p2, tag => $tag, script_dir => $Bin);
+my $cfg = read_config($config_file,$single_end);
+check_steps($cfg,$config_file);
+check_setup($cfg, single_end => $single_end, p1 => $p1, p2 => $p2, tag => $tag, script_dir => $Bin);
+my %step = map {$_ => $cfg->{$_} eq 'yes'} qw(nu_mt o_mt i_del cn_mt rmtmp);
 
 #MAPPING; CONDITIONS RELY ON check_steps: nu_mt = yes ONLY WITH enriched = no, o_mt = yes NEEDS nu_mt OR enriched, cn_mt NEEDS BOTH
 my %fastq = (p1 => $p1, p2 => $p2, single_end => $single_end);
 my $fq;
-$fq = map_nu_mt($User_Preferences,$tag,\%fastq) if $nu_mt eq 'yes';
-if($o_mt eq 'yes'){
-  $fq //= enriched_fastq($User_Preferences,$tag,\%fastq);
-  map_mt($User_Preferences,$tag,$fq);
+$fq = map_nu_mt($cfg,$tag,\%fastq) if $step{nu_mt};
+if($step{o_mt}){
+  $fq //= enriched_fastq($cfg,$tag,\%fastq);
+  map_mt($cfg,$tag,$fq);
 }
-copy_number($User_Preferences,$tag) if $cn_mt eq 'yes';
+copy_number($cfg,$tag) if $step{cn_mt};
 
 #IDENTIFY DELETIONS/DUPLICATIONS
-if($i_del eq 'yes'){
+if($step{i_del}){
   my $infile = "tab/$tag.tab.gz";
   my $bedfile = "indel/$tag.bed";
   my $breakpointfile = "indel/$tag.breakpoint";
   my $clusterfile = "indel/$tag.cluster";
-  
-  my $check_paired = &check_paired($infile);
+
+  my $check_paired = check_paired($infile);
   print scalar(localtime).": Build split read hash\n";
-    $hash = &build_hash($infile,$check_paired,$score_threshold,$mismap_threshold);
+  my $hash = build_hash($infile,$check_paired,$cfg->{score_threshold},$cfg->{mismap_threshold});
   abort(3,"No alignments in $infile passed the score and mismap thresholds") unless $hash && %$hash;
-  &remove_duplicates($hash);
+  remove_duplicates($hash);
 
   print scalar(localtime).": Generate non-split read BED\n";
-  my $nosplitbed_file = &print_bed($hash,$tag,$refchr);
+  my $nosplitbed_file = print_bed($hash,$tag,$cfg->{refchr});
 
   print scalar(localtime).": Process hash to get best deletion/duplication candidates\n";
-  my %split_opt = (msize => $msize, refchr => $refchr, dloop1 => $dloop1, dloop2 => $dloop2, split_length => $split_length,
-                   deletion_threshold_min => $deletion_threshold_min, deletion_threshold_max => $deletion_threshold_max,
-                   paired_distance => $paired_distance, split_distance_threshold => $split_distance_threshold);
+  #D-LOOP: READS SPANNING BOTH exclude AND msize - exclude ARE SKIPPED
+  my %split_opt = ((map {$_ => $cfg->{$_}} qw(msize refchr split_length deletion_threshold_min deletion_threshold_max paired_distance split_distance_threshold)),
+                   dloop1 => $cfg->{exclude}, dloop2 => $cfg->{msize} - $cfg->{exclude});
   my ($bps,$bpe) = ("tmp_${tag}_bps.bed","tmp_${tag}_bpe.bed");
-  my $delhash = &process_hash($hash,$bedfile,$breakpointfile,$bps,$bpe,\%split_opt);
+  my $delhash = process_hash($hash,$bedfile,$breakpointfile,$bps,$bpe,\%split_opt);
   summary_set(split_reads => count_lines($breakpointfile));
 
   print scalar(localtime).": Build split read clusters\n";
-  my %cluster_opt = (sortBed => $sortBed, clusterBed => $clusterBed, intersectBed => $intersectBed, breakspan => $breakspan);
-  my $clusterhash = &get_cluster($delhash,$bps,$bpe,$breakthreshold,\%cluster_opt);
+  my %cluster_opt = map {$_ => $cfg->{$_}} qw(sortBed clusterBed intersectBed breakspan);
+  my $clusterhash = get_cluster($delhash,$bps,$bpe,$cfg->{breakthreshold},\%cluster_opt);
 
   print scalar(localtime).": Generate and print results\n";
-  my $clustercount = &build_results($clusterhash,$nosplitbed_file,$refchr,$cluster_threshold,$tag,\%cluster_opt);
-  &print_result($clustercount,$clusterfile);
+  my $clustercount = build_results($clusterhash,$nosplitbed_file,$cfg->{refchr},$cfg->{cluster_threshold},$tag,\%cluster_opt);
+  print_result($clustercount,$clusterfile);
   summary_set(clusters => count_lines($clusterfile));
 
   #PLOT DELETIONS
@@ -186,16 +121,16 @@ if($i_del eq 'yes'){
   my $tsvfile = "indel/$tag.tsv";
   #A PLOT FROM AN EARLIER RUN WOULD OTHERWISE REMAIN WHEN THIS RUN FINDS NO EVENTS
   unlink $tsvfile,"plot/$tag.pdf";
-  run("Rscript '$Bin/delplot.R' $msize $orihs $orihe $orils $orile indel/$tag.cluster indel/$tag.breakpoint $tag $hplimit $MT_fasta $flank");
+  run("Rscript '$Bin/delplot.R' ".join(' ',@{$cfg}{qw(msize orihs orihe orils orile)},$clusterfile,$breakpointfile,$tag,@{$cfg}{qw(hplimit MT_fasta flank)}));
   abort(2,"delplot.R did not write $tsvfile") unless -s $tsvfile;
   summary_set(events_reported => count_lines($tsvfile) - 1);
 }
 
-if($rmtmp eq 'yes'){
-  if($nu_mt eq 'yes'){unlink(@tmp_sample,@tmp_nu);}
-  if($o_mt eq 'yes' && $enriched eq 'yes'){unlink @tmp_sample;}
-  if($i_del eq 'yes'){unlink @tmp_sample;}
-  if($cn_mt eq 'yes'){unlink @tmp_cn;}
+#check_steps REJECTS A RUN WITHOUT nu_mt, i_del OR o_mt WITH enriched, THE CASES THAT REMOVED @tmp_sample
+if($step{rmtmp}){
+  unlink @tmp_sample;
+  unlink @tmp_nu if $step{nu_mt};
+  unlink @tmp_cn if $step{cn_mt};
 }
 
 write_summary('ok',0) or abort(2,"Cannot write $summary_file: $!");
