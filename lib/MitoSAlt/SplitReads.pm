@@ -26,10 +26,10 @@ sub build_hash{
   my $score_threshold = shift;
   my $mismap_threshold = shift;
 
-  open(IN, "gunzip -c $file |") or fail(2,"Cannot read $file: $!");
+  open(my $in, "gunzip -c $file |") or fail(2,"Cannot read $file: $!");
   my $hash;
   my $check_hash;
-  while(<IN>){
+  while(<$in>){
     my $line = $_;
     chomp($line);
     next if $line=~m/^\#/;
@@ -81,7 +81,7 @@ sub build_hash{
     push(@{$hash->{$id}->{$mate}->{lengths}},$length);
   }
   undef $check_hash;
-  close(IN) or fail(2,"Failed to read $file");
+  close($in) or fail(2,"Failed to read $file");
   return $hash;
 }
 
@@ -136,7 +136,7 @@ sub print_bed{
   my $tag = shift;
   my $refchr = shift;
   my $filename  = "tmp_".$tag."_nosplit.bed";
-  open(ABED,">$filename") or fail(2,"Cannot open $filename: $!");
+  open(my $abed,">$filename") or fail(2,"Cannot open $filename: $!");
   for my $id (keys %{$hash}){
      #print $id."\n";
  
@@ -148,10 +148,10 @@ sub print_bed{
       next if $count > 1;
       my $start = @{$hash->{$id}->{$read}->{starts}}[0];    
       my $end = @{$hash->{$id}->{$read}->{ends}}[0];
-      print ABED "$refchr\t$start\t$end\t$name\n"; 
+      print $abed "$refchr\t$start\t$end\t$name\n"; 
     }        
   }
-  close(ABED) or fail(2,"Cannot write $filename: $!");
+  close($abed) or fail(2,"Cannot write $filename: $!");
   run("sort -k2,2n $filename -o $filename");
   return $filename;
 }
@@ -166,7 +166,8 @@ sub process_hash{
     @{$opt}{qw(msize refchr dloop1 dloop2 split_length deletion_threshold_min deletion_threshold_max paired_distance split_distance_threshold)};
   my $bps = "tmp_".$tag."_bps.bed";
   my $bpe = "tmp_".$tag."_bpe.bed";
-  my $delhash=&process_hash1($hash,$bedfile,$breakpointfile,$bps,$bpe,$opt);
+  my %out;
+  my $delhash=&process_hash1($hash,$bedfile,$breakpointfile,$bps,$bpe,$opt,\%out);
 
   for my $id (keys %{$hash}){
     #print $id."\n";
@@ -222,7 +223,7 @@ sub process_hash{
 
       #PRINT SPLIT READ IN BED FORMAT
       my @read_scores = @{$hash->{$id}->{$read}->{scores}};
-      my @len = &generate_bed($id,$read,\@read_starts,\@read_ends,\@read_lengths,\@read_scores,$read_strands[0],$refchr,$msize);
+      my @len = &generate_bed($id,$read,\@read_starts,\@read_ends,\@read_lengths,\@read_scores,$read_strands[0],$refchr,$msize,$out{bed});
 
       my $readid = $id."_".$read;
       my $clusterid = "cluster_".$count;
@@ -237,17 +238,17 @@ sub process_hash{
       $end = $len[3];
       $size = $len[4];
 
-      print BP "$refchr\t$name\t$size\t$start\t$end\t$read_lengths[0]\t$read_lengths[1]\t$paired_support\t$distance_paired_support\t$read_check\n";
-      print BPS "$refchr\t$start\t$start\t$name\t0\t+\n" if $read_check eq 'no';
-      print BPS "$refchr\t$start\t$start\t$name\t0\t-\n" if $read_check eq 'yes';
-      print BPE "$refchr\t$end\t$end\t$name\t0\t+\n" if $read_check eq 'no';
-      print BPE "$refchr\t$end\t$end\t$name\t0\t-\n" if $read_check eq 'yes';
+      print {$out{bp}} "$refchr\t$name\t$size\t$start\t$end\t$read_lengths[0]\t$read_lengths[1]\t$paired_support\t$distance_paired_support\t$read_check\n";
+      print {$out{bps}} "$refchr\t$start\t$start\t$name\t0\t+\n" if $read_check eq 'no';
+      print {$out{bps}} "$refchr\t$start\t$start\t$name\t0\t-\n" if $read_check eq 'yes';
+      print {$out{bpe}} "$refchr\t$end\t$end\t$name\t0\t+\n" if $read_check eq 'no';
+      print {$out{bpe}} "$refchr\t$end\t$end\t$name\t0\t-\n" if $read_check eq 'yes';
     }
   }
-  close(BP) or fail(2,"Cannot write $breakpointfile: $!");
-  close(BED) or fail(2,"Cannot write $bedfile: $!");
-  close(BPS) or fail(2,"Cannot write $bps: $!");
-  close(BPE) or fail(2,"Cannot write $bpe: $!");
+  close($out{bp}) or fail(2,"Cannot write $breakpointfile: $!");
+  close($out{bed}) or fail(2,"Cannot write $bedfile: $!");
+  close($out{bps}) or fail(2,"Cannot write $bps: $!");
+  close($out{bpe}) or fail(2,"Cannot write $bpe: $!");
   return $delhash;
 }
 
@@ -258,16 +259,17 @@ sub process_hash1{
   my $bps = shift;
   my $bpe = shift;
   my $opt = shift;
+  my $out = shift;
   my ($msize,$refchr,$split_length,$deletion_threshold_min,$deletion_threshold_max,$paired_distance,$split_distance_threshold) =
     @{$opt}{qw(msize refchr split_length deletion_threshold_min deletion_threshold_max paired_distance split_distance_threshold)};
 
   my $delhash;
   my $skipped = 0;
  
-  open(BP,">$breakpointfile") or fail(2,"Cannot open $breakpointfile: $!");
-  open(BED,">$bedfile") or fail(2,"Cannot open $bedfile: $!");
-  open(BPS,">$bps") or fail(2,"Cannot open $bps: $!");
-  open(BPE,">$bpe") or fail(2,"Cannot open $bpe: $!");
+  open($out->{bp},">$breakpointfile") or fail(2,"Cannot open $breakpointfile: $!");
+  open($out->{bed},">$bedfile") or fail(2,"Cannot open $bedfile: $!");
+  open($out->{bps},">$bps") or fail(2,"Cannot open $bps: $!");
+  open($out->{bpe},">$bpe") or fail(2,"Cannot open $bpe: $!");
 
   for my $id (keys %{$hash}){
     #print $id."\n";
@@ -375,7 +377,7 @@ sub process_hash1{
         next if $split_distance > $split_distance_threshold;
 
         #PRINT SPLIT READ IN BED FORMAT
-        my @len = &generate_bed1($id,$read,\@read_startsN,\@read_endsN,\@read_lengthsN,\@read_scoresN,$read_strandsN[0],$refchr);
+        my @len = &generate_bed1($id,$read,\@read_startsN,\@read_endsN,\@read_lengthsN,\@read_scoresN,$read_strandsN[0],$refchr,$out->{bed});
         my $readid = $id."_".$read;
         my $clusterid = "cluster_".$count;
         $delhash->{$readid}->{breakstart}=$start;
@@ -389,11 +391,11 @@ sub process_hash1{
         #$end = $len[3];
         #$size = $len[4];
 
-        print BP "$refchr\t$name\t$size\t$start\t$end\t$read_lengthsN[0]\t$read_lengthsN[1]\t$paired_support\t$distance_paired_support\t$read_check\n";
-        print BPS "$refchr\t$start\t$start\t$name\t0\t+\n" if $read_check eq 'no';
-        print BPS "$refchr\t$start\t$start\t$name\t0\t-\n" if $read_check eq 'yes';
-        print BPE "$refchr\t$end\t$end\t$name\t0\t+\n" if $read_check eq 'no';
-        print BPE "$refchr\t$end\t$end\t$name\t0\t-\n" if $read_check eq 'yes';
+        print {$out->{bp}} "$refchr\t$name\t$size\t$start\t$end\t$read_lengthsN[0]\t$read_lengthsN[1]\t$paired_support\t$distance_paired_support\t$read_check\n";
+        print {$out->{bps}} "$refchr\t$start\t$start\t$name\t0\t+\n" if $read_check eq 'no';
+        print {$out->{bps}} "$refchr\t$start\t$start\t$name\t0\t-\n" if $read_check eq 'yes';
+        print {$out->{bpe}} "$refchr\t$end\t$end\t$name\t0\t+\n" if $read_check eq 'no';
+        print {$out->{bpe}} "$refchr\t$end\t$end\t$name\t0\t-\n" if $read_check eq 'yes';
 
       }
     }
@@ -535,6 +537,7 @@ sub generate_bed{
   my $strand = shift;
   my $refchr = shift;
   my $msize = shift;
+  my $bed = shift;
   my ($size,$bstart,$bend);
   my @len;
 
@@ -562,7 +565,7 @@ sub generate_bed{
     $size = $frag1_start - $frag2_end;
     my $block_start=$frag1_start-$start;
     $start = 1 if $start == 0;$end = 1 if $end == 0;$bstart = 1 if $bstart == 0;$bend = 1 if $bend == 0;
-    print BED "$refchr\t$start\t$end\t$id\_$read\t$score\t$strand\t$start\t$end\t0\t2\t$frag2_length\,$frag1_length\t0\,$block_start\n";  
+    print $bed "$refchr\t$start\t$end\t$id\_$read\t$score\t$strand\t$start\t$end\t0\t2\t$frag2_length\,$frag1_length\t0\,$block_start\n";  
     @len = ($frag2_length,$frag1_length,$bstart,$bend,$size);
   }
   elsif($frag1_start > $frag2_end && $strand eq '+'){
@@ -573,7 +576,7 @@ sub generate_bed{
     $size = 1 + $msize- $frag1_end + $frag2_start;
     my $block_start=$frag1_start-$start;
     $start = 1 if $start == 0;$end = 1 if $end == 0;$bstart = 1 if $bstart == 0;$bend = 1 if $bend == 0;
-    print BED "$refchr\t$start\t$end\t$id\_$read\t$score\t$strand\t$start\t$end\t0\t2\t$frag2_length\,$frag1_length\t0\,$block_start\n"; 
+    print $bed "$refchr\t$start\t$end\t$id\_$read\t$score\t$strand\t$start\t$end\t0\t2\t$frag2_length\,$frag1_length\t0\,$block_start\n"; 
     @len = ($frag1_length,$frag2_length,$bstart,$bend,$size);
   }
   elsif($frag2_start > $frag1_end && $strand eq '+'){
@@ -584,7 +587,7 @@ sub generate_bed{
     $size = $frag2_start - $frag1_end;
     my $block_start=$frag2_start-$start;
     $start = 1 if $start == 0;$end = 1 if $end == 0;$bstart = 1 if $bstart == 0;$bend = 1 if $bend == 0;
-    print BED "$refchr\t$start\t$end\t$id\_$read\t$score\t$strand\t$start\t$end\t0\t2\t$frag1_length\,$frag2_length\t0\,$block_start\n";  
+    print $bed "$refchr\t$start\t$end\t$id\_$read\t$score\t$strand\t$start\t$end\t0\t2\t$frag1_length\,$frag2_length\t0\,$block_start\n";  
     @len = ($frag1_length,$frag2_length,$bstart,$bend,$size);
   }
   elsif($frag2_start > $frag1_end && $strand eq '-'){
@@ -595,7 +598,7 @@ sub generate_bed{
     $size = 1 + $msize - $frag2_end + $frag1_start;
     my $block_start=$frag2_start-$start;
     $start = 1 if $start == 0;$end = 1 if $end == 0;$bstart = 1 if $bstart == 0;$bend = 1 if $bend == 0;
-    print BED "$refchr\t$start\t$end\t$id\_$read\t$score\t$strand\t$start\t$end\t0\t2\t$frag1_length\,$frag2_length\t0\,$block_start\n";  
+    print $bed "$refchr\t$start\t$end\t$id\_$read\t$score\t$strand\t$start\t$end\t0\t2\t$frag1_length\,$frag2_length\t0\,$block_start\n";  
     @len = ($frag2_length,$frag1_length,$bstart,$bend,$size);
   }
   elsif($frag2_start < $frag1_end && $strand eq '+'){
@@ -606,7 +609,7 @@ sub generate_bed{
     $size = $msize - $frag1_end + $frag2_start;
     my $block_start=$frag1_end-$start;
     $start = 1 if $start == 0;$end = 1 if $end == 0;$bstart = 1 if $bstart == 0;$bend = 1 if $bend == 0;
-    print BED "$refchr\t$start\t$end\t$id\_$read\t$score\t$strand\t$start\t$end\t0\t2\t$frag1_length\,$frag2_length\t0\,$block_start\n";  
+    print $bed "$refchr\t$start\t$end\t$id\_$read\t$score\t$strand\t$start\t$end\t0\t2\t$frag1_length\,$frag2_length\t0\,$block_start\n";  
     @len = ($frag2_length,$frag1_length,$bstart,$bend,$size);
   }  
   elsif($frag1_start < $frag2_end && $strand eq '-'){
@@ -617,7 +620,7 @@ sub generate_bed{
     $size = $msize - $frag2_end + $frag1_start;
     my $block_start=$frag2_end-$start;
     $start = 1 if $start == 0;$end = 1 if $end == 0;$bstart = 1 if $bstart == 0;$bend = 1 if $bend == 0;
-    print BED "$refchr\t$start\t$end\t$id\_$read\t$score\t$strand\t$start\t$end\t0\t2\t$frag1_length\,$frag2_length\t0\,$block_start\n";  
+    print $bed "$refchr\t$start\t$end\t$id\_$read\t$score\t$strand\t$start\t$end\t0\t2\t$frag1_length\,$frag2_length\t0\,$block_start\n";  
     @len = ($frag2_length,$frag1_length,$bstart,$bend,$size);
   }  
 
@@ -634,6 +637,7 @@ sub generate_bed1{
   my $scores = shift;
   my $strand = shift;
   my $refchr = shift;
+  my $bed = shift;
   my @len;
 
   my $start;
@@ -656,14 +660,14 @@ sub generate_bed1{
     $start = $frag2_start;
     $end = $frag1_end;
     my $block_start=$frag1_start-$start;
-    print BED "$refchr\t$start\t$end\t$id\_$read\t$score\t$strand\t$start\t$end\t0\t2\t$frag2_length\,$frag1_length\t0\,$block_start\n";  
+    print $bed "$refchr\t$start\t$end\t$id\_$read\t$score\t$strand\t$start\t$end\t0\t2\t$frag2_length\,$frag1_length\t0\,$block_start\n";  
     @len = ($frag2_length,$frag1_length);
   }
   elsif($frag2_start > $frag1_end){
     $start = $frag1_start;
     $end = $frag2_end; 
     my $block_start=$frag2_start-$start;
-    print BED "$refchr\t$start\t$end\t$id\_$read\t$score\t$strand\t$start\t$end\t0\t2\t$frag1_length\,$frag2_length\t0\,$block_start\n";  
+    print $bed "$refchr\t$start\t$end\t$id\_$read\t$score\t$strand\t$start\t$end\t0\t2\t$frag1_length\,$frag2_length\t0\,$block_start\n";  
     @len = ($frag1_length,$frag2_length);
   }
   return @len;
