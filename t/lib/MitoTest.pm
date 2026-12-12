@@ -7,7 +7,7 @@ use IO::Compress::Gzip qw($GzipError);
 use IO::Uncompress::Gunzip qw($GunzipError);
 use FindBin;
 
-our @EXPORT_OK = qw($ROOT $DATA have have_r workdir write_config run_mitosalt read_gz write_gz read_tsv read_scenarios);
+our @EXPORT_OK = qw($ROOT $DATA have have_r workdir write_config run_mitosalt read_gz write_gz read_tsv read_scenarios tab_row run_idel read_rows);
 
 our $ROOT = "$FindBin::Bin/..";
 our $DATA = "$FindBin::Bin/data";
@@ -73,6 +73,32 @@ sub write_gz {
   print {$gz} @lines;
   $gz->close or die "$GzipError\n";
   return;
+}
+
+# LAST tab row: MT start and length, read name, start in the read, strand
+sub tab_row {
+  my ($start, $length, $name, $qstart, $strand) = @_;
+  $strand //= '+';
+  return join("\t", 300, 'MT', $start, $length, '+', 16569, $name, $qstart, $length, $strand, 150, $length, 'mismap=1e-10') . "\n";
+}
+
+# Event calling only (i_del) on tab rows; returns exit code, output and the run directory
+sub run_idel {
+  my ($tag, $rows, %set) = @_;
+  my $dir = workdir();
+  mkdir "$dir/tab" or die $!;
+  write_gz("$dir/tab/$tag.tab.gz", @$rows);
+  my $config = write_config($dir, nu_mt => 'no', o_mt => 'no', i_del => 'yes', %set);
+  my $fq = "$DATA/hg002_base_R1.fq.gz";
+  my ($rc, $out) = run_mitosalt($dir, 'MitoSAlt.pl', $config, $fq, $fq, $tag);
+  return ($rc, $out, $dir);
+}
+
+# Rows of a tab-separated file as arrays
+sub read_rows {
+  my ($file) = @_;
+  open my $fh, '<', $file or return [];
+  return [map { chomp; [split /\t/] } <$fh>];
 }
 
 # Rows of a MitoSAlt TSV as hashes keyed by column name; none if the file is missing
