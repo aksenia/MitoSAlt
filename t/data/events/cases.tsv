@@ -11,4 +11,5 @@ wrap	wrap	mt.fa	1000	700	710	900	910	0.01	15
 mixed_hplimit	mixed	mt.fa	1000	950	40	400	420	1	15
 hplimit_none	mixed	mt.fa	1000	950	40	400	420	50	15
 hplimit_zero	hpzero	mt.fa	1000	950	40	400	420	0	15
+hplimit_tiny	tiny	mt.fa	1000	950	40	400	420	0	15
 lost	lost	mt.fa	1000	950	40	400	420	0.01	15

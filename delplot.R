@@ -342,14 +342,15 @@ if(file.info(clsfile)$size>0){
         dat1<-dat[dat$final.event=='del',]
         dat2<-dat[dat$final.event=='dup',]
         if(nrow(dat2)>0){dat2$delsize<-mlength-dat2$delsize}
+        #THE COLOUR TABLE STARTS AT 0.01: SMALLER EVENTS TAKE ITS FIRST COLOUR INSTEAD OF BEING DROPPED FROM THE PLOT
         
         if(nrow(dat1)>0){
-            dat1$value<-round(dat1$value,2)
+            dat1$value<-pmax(round(dat1$value,2),0.01)
             dat1<-merge(dat1,dat.del.col,by='value')
             dat1$col<-as.character(dat1$col)
         }
         if(nrow(dat2)>0){
-            dat2$value<-round(dat2$value,2)
+            dat2$value<-pmax(round(dat2$value,2),0.01)
             dat2<-merge(dat2,dat.dup.col,by='value')
             dat2$col<-as.character(dat2$col)
         }

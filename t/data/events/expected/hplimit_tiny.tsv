@@ -1,0 +1,3 @@
+sample	cluster.id	alt.reads	ref.reads	heteroplasmy	del.start.range	del.end.range	del.size	final.event	final.start	final.end	final.size	seq1	seq2	seq
+hplimit_tiny	cluster1_1	0	50	0.0000	500 - 500	700 - 700	200	del	501	700	200	CAAGCCATATGTGCAT*GGACTACCTTGCGCG	GGGGGGGGGGGGGGGG*GGGGGGGGGGGGGGG	GG
+hplimit_tiny	cluster2_1	1	24999	0.0040	520 - 520	720 - 720	200	del	521	720	200	TACCTTGCGCGCACGG*GGCTCGGCAGCGCAC	GGGGGGGGGGGGGGGG*GGAGCTTTAGCGGGT	GGGG
