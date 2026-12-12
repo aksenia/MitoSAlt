@@ -1,0 +1,5 @@
+sample	cluster.id	alt.reads	ref.reads	heteroplasmy	del.start.range	del.end.range	del.size	final.event	final.start	final.end	final.size	seq1	seq2	seq
+wrap	cluster1_1	1	19	5.0000	200 - 200	1000 - 1000	800	dup	1	200	200	*CGCACCAGAATTGTC	GGGACCCCCCTCTAGC*AATAACATACTCTAT	NA
+wrap	cluster2_1	1	19	5.0000	1000 - 1000	800 - 800	800	del	1	800	800	*CGCACCAGAATTGTC	CAAATCTCCATTGCAT*GGACTATGACCAACG	NA
+wrap	cluster3_1	1	19	5.0000	990 - 990	5 - 5	15	dup	6	990	985	CGCAC*CAGAATTGTCCAACC	ACCAGACTTATTCGTC*GGATTACTAC	NA
+wrap	cluster4_1	1	19	5.0000	3 - 3	60 - 60	57	del	4	60	57	CGC*ACCAGAATTGTCCAA	GCTAAGAGACGTGCAA*AGATGTAAACGTGCC	NA

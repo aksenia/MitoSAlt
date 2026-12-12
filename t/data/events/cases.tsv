@@ -1,0 +1,14 @@
+case	input	fasta	msize	orihs	orihe	orils	orile	hplimit	flank
+basic	basic	mt.fa	1000	950	990	970	980	0.01	15
+basic_flank5	basic	mt.fa	16569	950	990	970	980	0.01	5
+nlc	basic	mt_nlc.fa	1000	950	990	970	980	0.01	15
+empty	empty	mt.fa	1000	950	40	400	420	0.01	15
+orih_wrap	orih_wrap	mt.fa	1000	950	40	400	420	0.01	15
+orih_linear	orih_linear	mt.fa	1000	900	980	400	420	0.01	15
+oril	oril	mt.fa	1000	950	40	400	420	0.01	15
+oril_wrap	oril_wrap	mt.fa	1000	500	520	980	20	0.01	15
+wrap	wrap	mt.fa	1000	700	710	900	910	0.01	15
+mixed_hplimit	mixed	mt.fa	1000	950	40	400	420	1	15
+hplimit_none	mixed	mt.fa	1000	950	40	400	420	50	15
+hplimit_zero	hpzero	mt.fa	1000	950	40	400	420	0	15
+lost	lost	mt.fa	1000	950	40	400	420	0.01	15

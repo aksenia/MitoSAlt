@@ -1,0 +1,5 @@
+sample	cluster.id	alt.reads	ref.reads	heteroplasmy	del.start.range	del.end.range	del.size	final.event	final.start	final.end	final.size	seq1	seq2	seq
+basic_flank5	cluster12_1	4	6396	0.0612	120 - 123	300 - 301	179	del	122.5	300.5	179	GAGTAC*GTCTG	ATGTAC*GTGCC	GTACGT
+basic_flank5	cluster1_10	1	0	99.9999	350 - 350	880 - 880	530	del	351	880	530	GAGACA*CAGCT	ATACAC*ACATT	ACACA
+basic_flank5	cluster1_2	23	125	15.5405	500 - 501	800 - 802	300	del	501	800	300	GTGCAT*GGACT	TTGCAT*GGACT	TGCATGGACT
+basic_flank5	cluster2_1	2	14	12.5000	600 - 602	700 - 703	100.5	del	602	701.5	100.5	CCCCCC*CCCCC	GGGGGG*GGGGG	NA
