@@ -16,4 +16,10 @@ for my $script (qw(MitoSAlt.pl MitoSAlt_SE.pl)) {
   is $out, "MitoSAlt $version\n", "$script --version";
 }
 
+# every module compiles on its own
+for my $module (glob "$ROOT/lib/MitoSAlt/*.pm") {
+  my $out = `'$^X' -c -I'$ROOT/lib' '$module' 2>&1`;
+  is $? >> 8, 0, "$module compiles" or diag $out;
+}
+
 done_testing;

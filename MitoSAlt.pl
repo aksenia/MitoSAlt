@@ -3,7 +3,10 @@ use strict;
 use warnings;
 use List::Util qw(min max);
 use File::Path qw(make_path);
-use FindBin qw($Bin);
+use FindBin qw($Bin $RealBin);
+use lib "$RealBin/lib";
+use MitoSAlt::Run qw(summary_start summary_set summary_get summary_inc write_summary abort
+                    find_executable run capture count_lines fai_contig_length);
 use Cwd qw(getcwd);
 use Sys::Hostname qw(hostname);
 use Getopt::Long qw(GetOptions);
@@ -14,82 +17,6 @@ if(open(my $vf,'<',"$Bin/VERSION")){
   my $line = <$vf>;
   close($vf) or undef $line;
   if(defined $line){chomp($line); $VERSION = $line if length $line;}
-}
-
-#RUN SUMMARY log/<study name>.summary.tsv, WRITTEN ON SUCCESS AND ON FAILURE
-my ($summary_file,%summary);
-my @summary_keys = qw(version sample mt_reads mt_alignments mt_mean_depth split_reads three_piece_reads_skipped clusters events_reported warnings);
-#WRITTEN TO A TEMPORARY FILE AND RENAMED, SO A FAILED WRITE NEVER LEAVES A TRUNCATED SUMMARY; RETURNS FALSE ON FAILURE
-sub write_summary{
-  my ($status,$code,$msg) = @_;
-  return 1 unless $summary_file;
-  my $tmp = "$summary_file.tmp";
-  open(my $fh,'>',$tmp) or return 0;
-  print $fh "status\t$status\n";
-  print $fh "exit_code\t$code\n" if defined $code;
-  if(defined $msg){$msg =~ s/:\s*\n\s*/: /; $msg =~ s/\s*\n\s*/; /g; print $fh "message\t$msg\n";}
-  print $fh "$_\t$summary{$_}\n" for grep {defined $summary{$_}} @summary_keys;
-  close($fh) or return 0;
-  return rename($tmp,$summary_file);
-}
-
-#EXIT CODES: 1 = INVALID INPUT OR CONFIGURATION, 2 = A PIPELINE STEP FAILED,
-#3 = NO MT READS OR ALIGNMENTS LEFT AFTER A STEP (BAD INPUT OR REFERENCE, NOT A NEGATIVE RESULT)
-sub abort{
-  my ($code,$msg) = @_;
-  #SUMMARY FIRST: IF THE LOG PIPE IS GONE (E.G. TEE KILLED WITH THE JOB) THE PRINT CAN FAIL
-  write_summary('failed',$code,$msg);
-  local $SIG{PIPE} = 'IGNORE';
-  print STDERR scalar(localtime).": ERROR: $msg\n";
-  exit $code;
-}
-
-#CONFIG TOOL ENTRIES CAN BE COMMANDS WITH ARGUMENTS, E.G. "bedtools sort"
-sub find_executable{
-  my ($cmd) = split(' ',shift);
-  return -f $cmd && -x $cmd if $cmd =~ m{/};
-  return grep {-f "$_/$cmd" && -x "$_/$cmd"} split(/:/,$ENV{PATH});
-}
-
-#PIPEFAIL SO THAT A FAILING COMMAND INSIDE A PIPE IS NOT MASKED BY THE LAST ONE
-sub run{
-  my ($cmd) = @_;
-  #HOST SHELL STARTUP FILES (E.G. LMOD VIA BASH_ENV UNDER SINGULARITY) MUST NOT RUN FOR EACH COMMAND
-  delete local @ENV{qw(BASH_ENV ENV)};
-  my $rc = system('bash','-o','pipefail','-c',$cmd);
-  abort(2,"Command failed (".cmd_status($rc)."): $cmd") if $rc;
-  return;
-}
-
-#LIKE run() BUT RETURNS THE COMMAND OUTPUT
-sub capture{
-  my ($cmd) = @_;
-  delete local @ENV{qw(BASH_ENV ENV)};
-  open(my $fh,'-|','bash','-o','pipefail','-c',$cmd) or abort(2,"Command failed (could not start: $!): $cmd");
-  my $out = do {local $/; <$fh>};
-  close($fh) or abort(2,"Command failed (".cmd_status($?)."): $cmd");
-  return defined $out ? $out : '';
-}
-
-sub cmd_status{
-  my ($rc) = @_;
-  return $rc == -1 ? "could not start: $!" : ($rc & 127) ? "killed by signal ".($rc & 127) : "exit code ".($rc >> 8);
-}
-
-sub count_lines{
-  my ($file) = @_;
-  open(my $fh,'<',$file) or abort(2,"Cannot open $file: $!");
-  my $n = 0;
-  $n++ while <$fh>;
-  close($fh) or abort(2,"Cannot read $file: $!");
-  return $n;
-}
-
-sub fai_contig_length{
-  my ($fai,$contig) = @_;
-  open(my $fh,'<',$fai) or return 0;
-  while(<$fh>){my @f = split /\t/; return $f[1] if $f[0] eq $contig;}
-  return 0;
 }
 
 #INPUT
@@ -111,8 +38,8 @@ abort(1,"Study name not given, $usage") unless $tag;
 abort(1,"Study name '$tag' may only contain letters, digits, '.', '_' and '-'") unless $tag =~ /^[\w.-]+$/;
 
 make_path(qw(bam bw indel log plot tab));
-$summary_file = "log/$tag.summary.tsv";
-%summary = (version => $VERSION, sample => $tag, warnings => 0);
+my $summary_file = "log/$tag.summary.tsv";
+summary_start($summary_file, version => $VERSION, sample => $tag, warnings => 0);
 #A SUMMARY LEFT AT "running" MEANS THE PROCESS WAS KILLED (E.G. SIGKILL BY THE OOM KILLER)
 write_summary('running') or abort(1,"Cannot write $summary_file: $!");
 
@@ -124,7 +51,7 @@ print scalar(localtime).": MitoSAlt $VERSION\n";
 print "Command: $0 @command\n";
 print "Host: ".hostname()."\n";
 print "Working directory: ".getcwd()."\n";
-$SIG{__WARN__} = sub {$summary{warnings}++; print STDERR scalar(localtime).": WARNING: $_[0]";};
+$SIG{__WARN__} = sub {summary_inc('warnings'); print STDERR scalar(localtime).": WARNING: $_[0]";};
 
 #PERL ERRORS AND TERMINATION SIGNALS ARE REPORTED AS FAILED STEPS
 $SIG{__DIE__} = sub {return if $^S; my $m = shift; chomp($m); abort(2,"Perl error: $m");};
@@ -326,9 +253,9 @@ if($nu_mt eq 'yes' && $enriched eq 'no'){
   run("$samtools index tmp_$tag.bam");
   run("$samtools idxstats tmp_$tag.bam > indel/$tag.count.txt");
   open(my $idx,'<',"indel/$tag.count.txt") or abort(2,"Cannot open indel/$tag.count.txt: $!");
-  while(<$idx>){my @f = split /\t/; $summary{mt_reads} = $f[2] if $f[0] eq $refchr;}
+  while(<$idx>){my @f = split /\t/; summary_set(mt_reads => $f[2]) if $f[0] eq $refchr;}
   close($idx) or abort(2,"Cannot read indel/$tag.count.txt: $!");
-  abort(3,"No reads mapped to $refchr in the nuclear+MT alignment, check the input FASTQ ".($single_end ? 'file' : 'files')) unless $summary{mt_reads};
+  abort(3,"No reads mapped to $refchr in the nuclear+MT alignment, check the input FASTQ ".($single_end ? 'file' : 'files')) unless summary_get('mt_reads');
   #UNMAPPED READS; PAIRED: ONLY IF THE MATE IS ALSO UNMAPPED
   my $unmapped = $single_end ? 4 : 12;
   run("$samtools view -u -@ $threads -f $unmapped tmp_$tag.bam > tmp1_$tag.bam");
@@ -418,7 +345,7 @@ if($i_del eq 'yes'){
 
   print scalar(localtime).": Process hash to get best deletion/duplication candidates\n";
   my $delhash = &process_hash($hash,$bedfile,$breakpointfile,$msize,$tag);
-  $summary{split_reads} = count_lines($breakpointfile);
+  summary_set(split_reads => count_lines($breakpointfile));
 
   print scalar(localtime).": Build split read clusters\n";
   my $clusterhash = &get_cluster($delhash,$breakthreshold,$tag);
@@ -426,7 +353,7 @@ if($i_del eq 'yes'){
   print scalar(localtime).": Generate and print results\n";
   my $clustercount = &build_results($hash,$clusterhash,$infile,$refchr,$cluster_threshold,$tag);
   &print_result($clustercount,$clusterfile);
-  $summary{clusters} = count_lines($clusterfile);
+  summary_set(clusters => count_lines($clusterfile));
 
   #PLOT DELETIONS
   print scalar(localtime).":Plot deletions/duplications\n";
@@ -435,7 +362,7 @@ if($i_del eq 'yes'){
   unlink $tsvfile,"plot/$tag.pdf";
   run("Rscript '$Bin/delplot.R' $msize $orihs $orihe $orils $orile indel/$tag.cluster indel/$tag.breakpoint $tag $hplimit $MT_fasta $flank");
   abort(2,"delplot.R did not write $tsvfile") unless -s $tsvfile;
-  $summary{events_reported} = count_lines($tsvfile) - 1;
+  summary_set(events_reported => count_lines($tsvfile) - 1);
 }
 
 if($rmtmp eq 'yes'){
@@ -451,7 +378,7 @@ print scalar(localtime).":Finished\n";
 sub check_mt_bam{
   my $n = capture("$samtools view -c -F 4 bam/$tag.bam");
   chomp($n);
-  $summary{mt_alignments} = $n;
+  summary_set(mt_alignments => $n);
   abort(3,"No reads aligned to the MT genome in bam/$tag.bam") unless $n;
   return;
 }
@@ -464,7 +391,7 @@ sub mt_mean_depth{
   my $sum = 0;
   while(<$fh>){my @f = split /\t/; $sum += ($f[2]-$f[1])*$f[3] if $f[0] eq $refchr;}
   close($fh) or abort(2,"Cannot read $bg: $!");
-  $summary{mt_mean_depth} = sprintf("%.1f",$sum/$len);
+  summary_set(mt_mean_depth => sprintf("%.1f",$sum/$len));
   return;
 }
 
@@ -850,7 +777,7 @@ sub process_hash1{
       }
     }
   }
-  $summary{three_piece_reads_skipped} = $skipped;
+  summary_set(three_piece_reads_skipped => $skipped);
   print scalar(localtime).": $skipped reads aligned in three pieces skipped: their two pieces at position 1 are not next to each other in the read\n" if $skipped;
   return $delhash;
 }
