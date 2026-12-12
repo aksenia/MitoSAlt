@@ -2,7 +2,7 @@
 use strict;
 use warnings;
 use File::Path qw(make_path);
-use FindBin qw($Bin $RealBin);
+use FindBin qw($RealBin);
 use lib "$RealBin/lib";
 use MitoSAlt::Run qw(summary_start summary_set summary_inc write_summary abort run count_lines);
 use MitoSAlt::Config qw(read_config check_steps check_setup);
@@ -16,7 +16,7 @@ use Scalar::Util qw(blessed);
 
 #VERSION FILE NEXT TO THE SCRIPT; BUILDS MAY APPEND THE COMMIT AS SEMVER BUILD METADATA (E.G. 1.1.2+abc1234)
 my $VERSION = 'unknown';
-if(open(my $vf,'<',"$Bin/VERSION")){
+if(open(my $vf,'<',"$RealBin/VERSION")){
   my $line = <$vf>;
   close($vf) or undef $line;
   if(defined $line){chomp($line); $VERSION = $line if length $line;}
@@ -70,7 +70,7 @@ warn "Temporary files from an earlier run of $tag found, this run overwrites the
 
 my $cfg = read_config($config_file,$single_end);
 check_steps($cfg,$config_file);
-check_setup($cfg, single_end => $single_end, p1 => $p1, p2 => $p2, tag => $tag, script_dir => $Bin);
+check_setup($cfg, single_end => $single_end, p1 => $p1, p2 => $p2, tag => $tag, script_dir => $RealBin);
 my %step = map {$_ => $cfg->{$_} eq 'yes'} qw(nu_mt o_mt i_del cn_mt rmtmp);
 
 #MAPPING; CONDITIONS RELY ON check_steps: nu_mt = yes ONLY WITH enriched = no, o_mt = yes NEEDS nu_mt OR enriched, cn_mt NEEDS BOTH
@@ -121,7 +121,7 @@ if($step{i_del}){
   my $tsvfile = "indel/$tag.tsv";
   #A PLOT FROM AN EARLIER RUN WOULD OTHERWISE REMAIN WHEN THIS RUN FINDS NO EVENTS
   unlink $tsvfile,"plot/$tag.pdf";
-  run("Rscript '$Bin/delplot.R' ".join(' ',@{$cfg}{qw(msize orihs orihe orils orile)},$clusterfile,$breakpointfile,$tag,@{$cfg}{qw(hplimit MT_fasta flank)}));
+  run("Rscript '$RealBin/delplot.R' ".join(' ',@{$cfg}{qw(msize orihs orihe orils orile)},$clusterfile,$breakpointfile,$tag,@{$cfg}{qw(hplimit MT_fasta flank)}));
   abort(2,"delplot.R did not write $tsvfile") unless -s $tsvfile;
   summary_set(events_reported => count_lines($tsvfile) - 1);
 }

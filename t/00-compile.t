@@ -3,7 +3,7 @@ use warnings;
 use Test::More;
 use FindBin;
 use lib "$FindBin::Bin/lib";
-use MitoTest qw($ROOT);
+use MitoTest qw($ROOT workdir);
 
 open my $fh, '<', "$ROOT/VERSION" or die $!;
 chomp(my $version = <$fh>);
@@ -14,6 +14,14 @@ for my $script (qw(MitoSAlt.pl MitoSAlt_SE.pl)) {
 
   $out = `'$^X' '$ROOT/$script' --version`;
   is $out, "MitoSAlt $version\n", "$script --version";
+}
+
+# linked into another directory (a bin/ install), each script still finds VERSION, lib/ and MitoSAlt.pl
+for my $script (qw(MitoSAlt.pl MitoSAlt_SE.pl)) {
+  my $bin = workdir();
+  symlink("$ROOT/$script", "$bin/$script") or die $!;
+  my $out = `'$^X' '$bin/$script' --version 2>&1`;
+  is $out, "MitoSAlt $version\n", "$script --version through a symlink";
 }
 
 # every module compiles on its own

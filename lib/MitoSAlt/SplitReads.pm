@@ -6,8 +6,8 @@ use List::Util qw(min max);
 use MitoSAlt::Error qw(fail);
 use MitoSAlt::Run qw(run capture summary_set);
 
-our @EXPORT_OK = qw(check_paired build_hash remove_duplicates print_bed process_hash process_hash1
-                    paired_support get_frag_distance get_split_distance generate_bed generate_bed1);
+our @EXPORT_OK = qw(check_paired build_hash remove_duplicates print_bed process_hash
+                    paired_support get_frag_distance get_split_distance);
 
 sub check_paired{
   my $path = shift;
@@ -681,7 +681,7 @@ Write the reads aligned in one piece to C<tmp_E<lt>tagE<gt>_nosplit.bed>, sorted
 
 =item process_hash($hash, $bedfile, $breakpointfile, $bps_bed, $bpe_bed, \%settings), process_hash1(...)
 
-Write the breakpoints of reads in two pieces (C<process_hash>) and in three pieces with two halves at position 1 (C<process_hash1>) to the breakpoint, BED and breakpoint start/end files (C<$bps_bed>, C<$bpe_bed>, input of C<get_cluster>); returns the breakpoints per read.
+Write the breakpoints of reads in two pieces (C<process_hash>) and in three pieces with two halves at position 1 (C<process_hash1>, internal) to the breakpoint, BED and breakpoint start/end files (C<$bps_bed>, C<$bpe_bed>, input of C<get_cluster>); returns the breakpoints per read.
 Settings: msize, refchr, dloop1, dloop2, split_length, deletion_threshold_min, deletion_threshold_max, paired_distance, split_distance_threshold.
 
 =item get_frag_distance(\@starts, \@ends, $read_check, $msize), get_split_distance(\@read_starts, \@lengths), paired_support($hash, $id, $read, $pair)
@@ -690,7 +690,7 @@ Event size and breakpoints of two pieces; unaligned bases between the pieces in 
 
 =item generate_bed(...), generate_bed1(...)
 
-Write the BED line of a split read and return the piece lengths (and for C<generate_bed> the breakpoints and size).
+Internal, not exported. Write the BED line of a split read and return the piece lengths (and for C<generate_bed> the breakpoints and size).
 
 =back
 

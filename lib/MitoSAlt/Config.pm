@@ -75,7 +75,7 @@ sub check_steps{
 #INPUT FILES, TOOLS AND REFERENCE FILES NEEDED BY THE ENABLED STEPS
 sub check_setup{
   my ($User_Preferences,%run) = @_;
-  my ($single_end,$p1,$p2,$tag,$Bin) = @run{qw(single_end p1 p2 tag script_dir)};
+  my ($single_end,$p1,$p2,$tag,$script_dir) = @run{qw(single_end p1 p2 tag script_dir)};
   my ($enriched,$nu_mt,$o_mt,$i_del,$cn_mt,$hsindex,$lastindex,$faindex,$mtfaindex,$gsize,$refchr) =
     @{$User_Preferences}{qw(enriched nu_mt o_mt i_del cn_mt hsindex lastindex faindex mtfaindex gsize refchr)};
   #ONLY THE MAPPING STEPS READ THE FASTQ FILES
@@ -105,7 +105,7 @@ sub check_setup{
     push @tools, qw(sortBed clusterBed intersectBed);
     push @files, qw(MT_fasta);
     push @problems, "Rscript not found in PATH" unless find_executable('Rscript');
-    push @problems, "delplot.R not found in $Bin" unless -f "$Bin/delplot.R";
+    push @problems, "delplot.R not found in $script_dir" unless -f "$script_dir/delplot.R";
     push @problems, "tab/$tag.tab.gz not found, run with o_mt = yes first" if $o_mt eq 'no' && !-s "tab/$tag.tab.gz";
   }
   my %seen;
