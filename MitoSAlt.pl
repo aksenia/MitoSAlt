@@ -4,11 +4,11 @@ use warnings;
 use File::Path qw(make_path);
 use FindBin qw($Bin $RealBin);
 use lib "$RealBin/lib";
-use MitoSAlt::Run qw(summary_start summary_set summary_get summary_inc write_summary abort
-                    find_executable run capture count_lines fai_contig_length);
+use MitoSAlt::Run qw(summary_start summary_set summary_inc write_summary abort run count_lines);
 use MitoSAlt::Config qw(read_config check_steps check_setup);
 use MitoSAlt::SplitReads qw(check_paired build_hash remove_duplicates print_bed process_hash);
 use MitoSAlt::Cluster qw(get_cluster build_results print_result);
+use MitoSAlt::Map qw(map_nu_mt enriched_fastq map_mt copy_number);
 use Cwd qw(getcwd);
 use Sys::Hostname qw(hostname);
 use Getopt::Long qw(GetOptions);
@@ -138,92 +138,15 @@ check_steps($User_Preferences,$config_file);
 
 check_setup($User_Preferences, single_end => $single_end, p1 => $p1, p2 => $p2, tag => $tag, script_dir => $Bin);
 
-#MAP TO NU+MT GENOME
-if($nu_mt eq 'yes' && $enriched eq 'no'){
-  print scalar(localtime).": Map to NU+MT genome\n";
-  my $reads = $single_end ? "-U $p1" : "-1 $p1 -2 $p2";
-  if($dna eq 'yes'){run("$hisat2 -p $threads -x $hsindex --no-temp-splicesite --no-spliced-alignment --max-intronlen 5000 $reads -S tmp_$tag.sam");}
-  if($dna eq 'no'){run("$hisat2 -p $threads -x $hsindex $reads -S tmp_$tag.sam");}
-
-  #EXTRACT READS
-  print scalar(localtime).": Extract reads\n";
-  run("$samtools view -@ $threads -bt $faindex tmp_$tag.sam|$samtools sort -@ $threads -o tmp_$tag.bam -"); 
-  run("$samtools index tmp_$tag.bam");
-  run("$samtools idxstats tmp_$tag.bam > indel/$tag.count.txt");
-  open(my $idx,'<',"indel/$tag.count.txt") or abort(2,"Cannot open indel/$tag.count.txt: $!");
-  while(<$idx>){my @f = split /\t/; summary_set(mt_reads => $f[2]) if $f[0] eq $refchr;}
-  close($idx) or abort(2,"Cannot read indel/$tag.count.txt: $!");
-  abort(3,"No reads mapped to $refchr in the nuclear+MT alignment, check the input FASTQ ".($single_end ? 'file' : 'files')) unless summary_get('mt_reads');
-  #UNMAPPED READS; PAIRED: ONLY IF THE MATE IS ALSO UNMAPPED
-  my $unmapped = $single_end ? 4 : 12;
-  run("$samtools view -u -@ $threads -f $unmapped tmp_$tag.bam > tmp1_$tag.bam");
-  run("$samtools view -u -@ $threads tmp_$tag.bam $refchr> tmp2_$tag.bam");
-  run("$samtools merge -f -@ $threads tmp_final_$tag.bam tmp1_$tag.bam tmp2_$tag.bam");
-
-  #EXTRACT FASTQ
-  print scalar(localtime).": Create FASTQ\n";
-  run("$samtools fastq tmp_final_$tag.bam > tmp_$tag.fq"); #ADDS PAIR /1, /2 TO THE READ NAMES HENCE BBMAP REFORMAT NOT REQUIRED
-  abort(3,"No reads extracted for MT remapping, tmp_$tag.fq is empty") unless -s "tmp_$tag.fq";
-  #system("$reformat in=tmp.fq out=tmp1.fq overwrite=true -uniquenames -Xmx100g &>> log/$tag.log");
+#MAPPING; CONDITIONS RELY ON check_steps: nu_mt = yes ONLY WITH enriched = no, o_mt = yes NEEDS nu_mt OR enriched, cn_mt NEEDS BOTH
+my %fastq = (p1 => $p1, p2 => $p2, single_end => $single_end);
+my $fq;
+$fq = map_nu_mt($User_Preferences,$tag,\%fastq) if $nu_mt eq 'yes';
+if($o_mt eq 'yes'){
+  $fq //= enriched_fastq($User_Preferences,$tag,\%fastq);
+  map_mt($User_Preferences,$tag,$fq);
 }
-
-if($nu_mt eq 'yes' && $o_mt eq 'yes' && $enriched eq 'no'){
-  #REMAP ON MT GENOME
-  print scalar(localtime).": Map to MT genome\n";
-  run("$lastal -Q1 -e$score_threshold -P$threads $lastindex tmp_$tag.fq|$lastsp > tmp_$tag.maf");
-  run("$mfcv sam -d tmp_$tag.maf|$samtools view -@ $threads -bt $mtfaindex -|$samtools sort -@ $threads -o bam/$tag.bam -");
-  run("$samtools index bam/$tag.bam");
-  check_mt_bam();
-  run("$mfcv tab tmp_$tag.maf > tab/$tag.tab");
-
-  #COMPRESS TAB
-  run("gzip -f tab/$tag.tab");
-
-  #GENERATE BIGWIG
-  print scalar(localtime).": Generate Bigwig\n";
-  run("$gcov -split -ibam bam/$tag.bam -bg|sort -k1,1 -k2,2n > tmp_$tag.bg");
-  run("$bg2bw tmp_$tag.bg $mtfaindex bw/$tag.bw");
-  mt_mean_depth("tmp_$tag.bg");
-  #unlink("tmp_$tag.bg");
-}
-
-if($nu_mt eq 'no' && $o_mt eq 'yes' && $enriched eq 'yes'){
-  #REMAP ON MT GENOME
-  print scalar(localtime).": Map to MT genome\n";
-  #PAIRED: MERGE MATES INTO ONE FASTQ WITH /1 AND /2 READ NAMES
-  my $fq = $p1;
-  if(!$single_end){
-    $fq = "tmp_$tag.fq";
-    run("$reformat in=$p1 in2=$p2 out=$fq overwrite=true addslash=t trimreaddescription=t spaceslash=f -Xmx${javamem}g eoom");
-    abort(3,"No reads after reformatting the input FASTQ files, $fq is empty") unless -s $fq;
-  }
-  run("$lastal -Q1 -e$score_threshold -P$threads $lastindex $fq|$lastsp > tmp_$tag.maf");
-  run("$mfcv sam -d tmp_$tag.maf|$samtools view -@ $threads -bt $mtfaindex -|$samtools sort -@ $threads -o bam/$tag.bam -");
-  run("$samtools index bam/$tag.bam");
-  check_mt_bam();
-  run("$mfcv tab tmp_$tag.maf > tab/$tag.tab");
-
-  #COMPRESS TAB
-  run("gzip -f tab/$tag.tab");
-
-  #GENERATE BIGWIG
-  print scalar(localtime).": Generate Bigwig\n";
-  run("$gcov -split -ibam bam/$tag.bam -bg|sort -k1,1 -k2,2n > tmp_$tag.bg");
-  run("$bg2bw tmp_$tag.bg $mtfaindex bw/$tag.bw");
-  mt_mean_depth("tmp_$tag.bg");
-  #unlink("tmp_$tag.bg");
-}
-
-if($cn_mt eq 'yes' && $enriched eq 'no' && $o_mt eq 'yes' && $nu_mt eq 'yes'){
-  run("$sambamba depth window -w $msize bam/$tag.bam|cut -f 1,5 > indel/$tag.cnmt.txt");
-  abort(2,"$sambamba depth window wrote no coverage rows to indel/$tag.cnmt.txt") unless count_lines("indel/$tag.cnmt.txt") > 1;
-  run("$randomBed -l 1000 -n 3000 -g $gsize > tmp_random_$tag.bed");
-  abort(2,"$randomBed produced no regions from $gsize, check that it lists nuclear contigs and their lengths") unless -s "tmp_random_$tag.bed";
-  run("$sambamba depth region -L tmp_random_$tag.bed -t $threads -o tmp_random_$tag.cov tmp_$tag.bam");
-  #BEDTOOLS GROUPBY EXITS 0 ON AN EMPTY INPUT, SO CHECK FOR COVERAGE ROWS BELOW THE HEADER
-  abort(3,"No nuclear reads found in the random regions used for copy number estimation: if the input holds only MT reads, set cn_mt = no (for MT-enriched sequencing also enriched = yes and nu_mt = no)") unless count_lines("tmp_random_$tag.cov") > 1;
-  run("$groupBy -g 5 -c 8 -o mean -i tmp_random_$tag.cov >> indel/$tag.cnmt.txt");
-}
+copy_number($User_Preferences,$tag) if $cn_mt eq 'yes';
 
 #IDENTIFY DELETIONS/DUPLICATIONS
 if($i_del eq 'yes'){
@@ -277,23 +200,3 @@ if($rmtmp eq 'yes'){
 
 write_summary('ok',0) or abort(2,"Cannot write $summary_file: $!");
 print scalar(localtime).":Finished\n";
-###########################################################SUBROUTINES################################################################
-sub check_mt_bam{
-  my $n = capture("$samtools view -c -F 4 bam/$tag.bam");
-  chomp($n);
-  summary_set(mt_alignments => $n);
-  abort(3,"No reads aligned to the MT genome in bam/$tag.bam") unless $n;
-  return;
-}
-
-#MEAN DEPTH OVER THE MT CONTIG FROM THE BEDGRAPH, TO JUDGE WHETHER A RUN WITHOUT EVENTS HAD ENOUGH COVERAGE
-sub mt_mean_depth{
-  my ($bg) = @_;
-  my $len = fai_contig_length($mtfaindex,$refchr) or return;
-  open(my $fh,'<',$bg) or abort(2,"Cannot open $bg: $!");
-  my $sum = 0;
-  while(<$fh>){my @f = split /\t/; $sum += ($f[2]-$f[1])*$f[3] if $f[0] eq $refchr;}
-  close($fh) or abort(2,"Cannot read $bg: $!");
-  summary_set(mt_mean_depth => sprintf("%.1f",$sum/$len));
-  return;
-}
