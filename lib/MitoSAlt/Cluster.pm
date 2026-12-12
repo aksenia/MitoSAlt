@@ -19,7 +19,7 @@ sub get_cluster{
   run("$sortBed -i $bps|$clusterBed -s -d $breakthreshold -i stdin > $bpsc");
   run("$sortBed -i $bpe|$clusterBed -s -d $breakthreshold -i stdin > $bpec");
 
-  open(my $bps_in,"<$bpsc") or fail(2,"Cannot open $bpsc: $!");
+  open(my $bps_in,'<',$bpsc) or fail(2,"Cannot open $bpsc: $!");
   my @bps=<$bps_in>;
   my $bps_hash;
   foreach my $line(@bps){
@@ -31,7 +31,7 @@ sub get_cluster{
   }
   close($bps_in) or fail(2,"Cannot read $bpsc: $!");
 
-  open(my $bpe_in,"<$bpec") or fail(2,"Cannot open $bpec: $!");
+  open(my $bpe_in,'<',$bpec) or fail(2,"Cannot open $bpec: $!");
   my @bpe=<$bpe_in>;
   my $bpe_hash;
   foreach my $line(@bpe){
@@ -74,8 +74,8 @@ sub build_results{
     my ($clustercheckS,$clustercheckE);
     $clustercount->{$clusterid}->{mt} = scalar keys %{$clusterhash->{$clusterid}};    
 
-    open(my $sbeds,">$splitbed_fileS") or fail(2,"Cannot open $splitbed_fileS: $!");
-    open(my $sbede,">$splitbed_fileE") or fail(2,"Cannot open $splitbed_fileE: $!");
+    open(my $sbeds,'>',$splitbed_fileS) or fail(2,"Cannot open $splitbed_fileS: $!");
+    open(my $sbede,'>',$splitbed_fileE) or fail(2,"Cannot open $splitbed_fileE: $!");
 
     for my $readid (keys %{$clusterhash->{$clusterid}}){
       my $breakstart = $clusterhash->{$clusterid}->{$readid}->{breakstart};
@@ -99,7 +99,7 @@ sub build_results{
     run("sort -u -k2,2n -k3 $splitbed_fileE -o $splitbed_fileE");
 
     run("$intersectBed -wo -sorted -a $nosplitbed_file -b $splitbed_fileS > $intersectbed_fileS");
-    open(my $is,"<$intersectbed_fileS") or fail(2,"Cannot open $intersectbed_fileS: $!");
+    open(my $is,'<',$intersectbed_fileS) or fail(2,"Cannot open $intersectbed_fileS: $!");
     while(<$is>){
       my $line = $_;
       chomp($line);
@@ -119,7 +119,7 @@ sub build_results{
     unlink $splitbed_fileS,$intersectbed_fileS;
 
     run("$intersectBed -wo -sorted -a $nosplitbed_file -b $splitbed_fileE > $intersectbed_fileE");
-    open(my $ie,"<$intersectbed_fileE") or fail(2,"Cannot open $intersectbed_fileE: $!");
+    open(my $ie,'<',$intersectbed_fileE) or fail(2,"Cannot open $intersectbed_fileE: $!");
     while(<$ie>){
       my $line = $_;
       chomp($line);
@@ -144,7 +144,7 @@ sub build_results{
 sub print_result{
   my $clustercount = shift;
   my $clusterfile = shift;
-  open(my $cf,">$clusterfile") or fail(2,"Cannot open $clusterfile: $!");
+  open(my $cf,'>',$clusterfile) or fail(2,"Cannot open $clusterfile: $!");
 
   for my $clusterid(keys %{$clustercount}){
     my $names = $clustercount->{$clusterid}->{names};
@@ -175,6 +175,7 @@ sub print_result{
     print $cf "$clusterid\t$names_print\t$starts_print\t$ends_print\t$lenstarts_print\t$lenends_print\t$mt\t$mean_wt\t$perc_hp\n";
   }
   close($cf) or fail(2,"Cannot write $clusterfile: $!");
+  return;
 }
 
 1;

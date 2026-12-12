@@ -13,9 +13,9 @@ sub read_config{
   fail(1,"Configuration file not found: $config_file") unless -f $config_file;
 
   #LOAD CONFIGURATION FILE
-  open(CONFIG, "<$config_file") or fail(1,"Cannot read configuration file $config_file: $!");
+  open(my $in,'<',$config_file) or fail(1,"Cannot read configuration file $config_file: $!");
   my $User_Preferences;
-  while (<CONFIG>) {
+  while (<$in>) {
       chomp;                  # no newline
       s/#.*//;                # no comments
       s/^\s+//;               # no leading white
@@ -26,7 +26,7 @@ sub read_config{
       my $line = $_;
       print $line."\n";
   }
-  close(CONFIG) or fail(1,"Cannot read configuration file $config_file: $!");
+  close($in) or fail(1,"Cannot read configuration file $config_file: $!");
 
   #OLD NAME OF mismap_threshold, KEPT SO EXISTING CONFIGURATIONS RUN
   if(defined $User_Preferences->{evalue_threshold}){
@@ -46,7 +46,7 @@ sub read_config{
     fail(1,"Key '$key' in $config_file must be 'yes' or 'no', got '$User_Preferences->{$key}'") unless $User_Preferences->{$key} =~ /^(yes|no)$/;
   }
   #NON-NUMERIC VALUES WOULD BE USED AS 0 OR A NUMERIC PREFIX WITHOUT AN ERROR
-  my @not_numeric = grep {$_ ne 'refchr' && $User_Preferences->{$_} !~ /^[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$/} @param_keys;
+  my @not_numeric = grep {$_ ne 'refchr' && $User_Preferences->{$_} !~ /^[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?$/} @param_keys;
   fail(1,"Keys in $config_file must be numbers: ".join(", ",map {"$_ = '$User_Preferences->{$_}'"} @not_numeric)) if @not_numeric;
   #ALSO THE MINIMUM SCORE OF lastal (-e), WHICH TAKES A WHOLE NUMBER
   fail(1,"Key 'score_threshold' in $config_file must be a whole number, got '$User_Preferences->{score_threshold}'") unless $User_Preferences->{score_threshold} =~ /^[1-9]\d*$/;

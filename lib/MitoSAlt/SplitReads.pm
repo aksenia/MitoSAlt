@@ -26,7 +26,7 @@ sub build_hash{
   my $score_threshold = shift;
   my $mismap_threshold = shift;
 
-  open(my $in, "gunzip -c $file |") or fail(2,"Cannot read $file: $!");
+  open(my $in,'-|','gunzip','-c',$file) or fail(2,"Cannot read $file: $!");
   my $hash;
   my $check_hash;
   while(<$in>){
@@ -126,6 +126,7 @@ sub remove_duplicates{
       $check_duplicates->{$signature}++;
     }
   }
+  return;
 }
 
 #PRINT NON-SPLIT BED
@@ -133,7 +134,7 @@ sub print_bed{
   my $hash = shift;
   my $filename = shift;
   my $refchr = shift;
-  open(my $abed,">$filename") or fail(2,"Cannot open $filename: $!");
+  open(my $abed,'>',$filename) or fail(2,"Cannot open $filename: $!");
   for my $id (keys %{$hash}){
  
     for my $read(keys %{$hash->{$id}}){
@@ -252,10 +253,10 @@ sub process_hash1{
   my $delhash;
   my $skipped = 0;
  
-  open($out->{bp},">$breakpointfile") or fail(2,"Cannot open $breakpointfile: $!");
-  open($out->{bed},">$bedfile") or fail(2,"Cannot open $bedfile: $!");
-  open($out->{bps},">$bps") or fail(2,"Cannot open $bps: $!");
-  open($out->{bpe},">$bpe") or fail(2,"Cannot open $bpe: $!");
+  open($out->{bp},'>',$breakpointfile) or fail(2,"Cannot open $breakpointfile: $!");
+  open($out->{bed},'>',$bedfile) or fail(2,"Cannot open $bedfile: $!");
+  open($out->{bps},'>',$bps) or fail(2,"Cannot open $bps: $!");
+  open($out->{bpe},'>',$bpe) or fail(2,"Cannot open $bpe: $!");
 
   for my $id (keys %{$hash}){
     for my $read(keys %{$hash->{$id}}){
