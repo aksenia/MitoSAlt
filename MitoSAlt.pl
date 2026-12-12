@@ -10,6 +10,7 @@ use MitoSAlt::Run qw(summary_start summary_set summary_get summary_inc write_sum
 use Cwd qw(getcwd);
 use Sys::Hostname qw(hostname);
 use Getopt::Long qw(GetOptions);
+use Scalar::Util qw(blessed);
 
 #VERSION FILE NEXT TO THE SCRIPT; BUILDS MAY APPEND THE COMMIT AS SEMVER BUILD METADATA (E.G. 1.1.2+abc1234)
 my $VERSION = 'unknown';
@@ -53,8 +54,8 @@ print "Host: ".hostname()."\n";
 print "Working directory: ".getcwd()."\n";
 $SIG{__WARN__} = sub {summary_inc('warnings'); print STDERR scalar(localtime).": WARNING: $_[0]";};
 
-#PERL ERRORS AND TERMINATION SIGNALS ARE REPORTED AS FAILED STEPS
-$SIG{__DIE__} = sub {return if $^S; my $m = shift; chomp($m); abort(2,"Perl error: $m");};
+#ERRORS RAISED BY THE MODULES EXIT WITH THEIR CODE; PERL ERRORS AND TERMINATION SIGNALS ARE REPORTED AS FAILED STEPS
+$SIG{__DIE__} = sub {return if $^S; my $m = shift; abort($m->code,$m->message) if blessed($m) && $m->isa('MitoSAlt::Error'); chomp($m); abort(2,"Perl error: $m");};
 $SIG{$_} = sub {abort(2,"Terminated by SIG$_[0]");} for qw(INT TERM HUP);
 
 #TEMPORARY FILES, EXACT NAMES: A GLOB SUCH AS tmp_S1* WOULD ALSO MATCH THE FILES OF SAMPLE S10 IN THE SAME DIRECTORY

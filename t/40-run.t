@@ -5,7 +5,7 @@ use Test::More;
 use FindBin;
 use lib "$FindBin::Bin/lib", "$FindBin::Bin/../lib";
 use MitoTest qw(workdir);
-use MitoSAlt::Run qw(summary_start summary_set summary_get summary_inc write_summary
+use MitoSAlt::Run qw(run summary_start summary_set summary_get summary_inc write_summary
                      find_executable capture cmd_status count_lines fai_contig_length);
 
 my $dir = workdir();
@@ -43,12 +43,20 @@ is do { local $/; <$fh> },
    'write_summary: keys in fixed order, message on one line';
 ok !-e "$dir/s.summary.tsv.tmp", 'write_summary: no temporary file left';
 
-# run() and abort() exit, so they run in a child
+# failing commands raise an error with exit code 2 (the script turns it into its exit code)
+sub error_of { my ($code) = @_; eval { $code->() }; return $@ }
+my $e = error_of(sub { run('exit 4') });
+is ref($e), 'MitoSAlt::Error', 'run: failing command raises MitoSAlt::Error';
+is $e->code, 2, 'run: exit code 2';
+is $e->message, 'Command failed (exit code 4): exit 4', 'run: message';
+is error_of(sub { run('false | true') })->code, 2, 'run: failure inside a pipe is not masked';
+is error_of(sub { capture('exit 3') })->message, 'Command failed (exit code 3): exit 3', 'capture: failing command';
+like error_of(sub { count_lines("$dir/none") })->message, qr/^Cannot open .*none: /, 'count_lines: missing file';
+
+# uncaught outside the script, the error still prints its message
 my $lib = "$FindBin::Bin/../lib";
-my $out = `cd '$dir' && '$^X' -I'$lib' -MMitoSAlt::Run=run -e 'run("exit 4")' 2>&1`;
-is $? >> 8, 2, 'run: failing command exits 2';
-like $out, qr/ERROR: Command failed \(exit code 4\): exit 4/, 'run: message';
-$out = `cd '$dir' && '$^X' -I'$lib' -MMitoSAlt::Run=run -e 'run("false | true")' 2>&1`;
-is $? >> 8, 2, 'run: failure inside a pipe is not masked';
+my $out = `cd '$dir' && '$^X' -I'$lib' -e 'use MitoSAlt::Error qw(fail); fail(3, "no reads")' 2>&1`;
+isnt $? >> 8, 0, 'uncaught: non-zero exit';
+like $out, qr/^no reads/, 'uncaught: message as text';
 
 done_testing;

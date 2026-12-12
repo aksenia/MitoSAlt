@@ -2,6 +2,7 @@ package MitoSAlt::Run;
 use strict;
 use warnings;
 use Exporter 'import';
+use MitoSAlt::Error qw(fail);
 
 our @EXPORT_OK = qw(summary_start summary_set summary_get summary_inc write_summary abort
                     find_executable run capture cmd_status count_lines fai_contig_length);
@@ -72,7 +73,7 @@ sub run{
   #HOST SHELL STARTUP FILES (E.G. LMOD VIA BASH_ENV UNDER SINGULARITY) MUST NOT RUN FOR EACH COMMAND
   delete local @ENV{qw(BASH_ENV ENV)};
   my $rc = system('bash','-o','pipefail','-c',$cmd);
-  abort(2,"Command failed (".cmd_status($rc)."): $cmd") if $rc;
+  fail(2,"Command failed (".cmd_status($rc)."): $cmd") if $rc;
   return;
 }
 
@@ -80,9 +81,9 @@ sub run{
 sub capture{
   my ($cmd) = @_;
   delete local @ENV{qw(BASH_ENV ENV)};
-  open(my $fh,'-|','bash','-o','pipefail','-c',$cmd) or abort(2,"Command failed (could not start: $!): $cmd");
+  open(my $fh,'-|','bash','-o','pipefail','-c',$cmd) or fail(2,"Command failed (could not start: $!): $cmd");
   my $out = do {local $/; <$fh>};
-  close($fh) or abort(2,"Command failed (".cmd_status($?)."): $cmd");
+  close($fh) or fail(2,"Command failed (".cmd_status($?)."): $cmd");
   return defined $out ? $out : '';
 }
 
@@ -93,10 +94,10 @@ sub cmd_status{
 
 sub count_lines{
   my ($file) = @_;
-  open(my $fh,'<',$file) or abort(2,"Cannot open $file: $!");
+  open(my $fh,'<',$file) or fail(2,"Cannot open $file: $!");
   my $n = 0;
   $n++ while <$fh>;
-  close($fh) or abort(2,"Cannot read $file: $!");
+  close($fh) or fail(2,"Cannot read $file: $!");
   return $n;
 }
 
@@ -133,7 +134,7 @@ Write the summary as failed, print the error and exit with C<$code> (1 input, 2 
 
 =item run($command), capture($command)
 
-Run a command in bash with pipefail; abort with exit code 2 if it fails. C<capture> returns its output.
+Run a command in bash with pipefail; raise a C<MitoSAlt::Error> with code 2 if it fails. C<capture> returns its output.
 
 =item find_executable($command), cmd_status($status), count_lines($file), fai_contig_length($fai, $contig)
 
