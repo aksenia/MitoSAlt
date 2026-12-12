@@ -160,12 +160,11 @@ sub process_hash{
   my $hash = shift;
   my $bedfile = shift;
   my $breakpointfile = shift;
-  my $tag = shift;
+  my $bps = shift;
+  my $bpe = shift;
   my $opt = shift;
   my ($msize,$refchr,$dloop1,$dloop2,$split_length,$deletion_threshold_min,$deletion_threshold_max,$paired_distance,$split_distance_threshold) =
     @{$opt}{qw(msize refchr dloop1 dloop2 split_length deletion_threshold_min deletion_threshold_max paired_distance split_distance_threshold)};
-  my $bps = "tmp_".$tag."_bps.bed";
-  my $bpe = "tmp_".$tag."_bpe.bed";
   my %out;
   my $delhash=&process_hash1($hash,$bedfile,$breakpointfile,$bps,$bpe,$opt,\%out);
 
@@ -701,9 +700,9 @@ Remove pairs whose alignments of both mates repeat those of another pair.
 
 Write the reads aligned in one piece to C<tmp_E<lt>tagE<gt>_nosplit.bed>, sorted by start; returns the file name.
 
-=item process_hash($hash, $bedfile, $breakpointfile, $tag, \%settings), process_hash1(...)
+=item process_hash($hash, $bedfile, $breakpointfile, $bps_bed, $bpe_bed, \%settings), process_hash1(...)
 
-Write the breakpoints of reads in two pieces (C<process_hash>) and in three pieces with two halves at position 1 (C<process_hash1>) to the breakpoint, BED and breakpoint start/end files; returns the breakpoints per read.
+Write the breakpoints of reads in two pieces (C<process_hash>) and in three pieces with two halves at position 1 (C<process_hash1>) to the breakpoint, BED and breakpoint start/end files (C<$bps_bed>, C<$bpe_bed>, input of C<get_cluster>); returns the breakpoints per read.
 Settings: msize, refchr, dloop1, dloop2, split_length, deletion_threshold_min, deletion_threshold_max, paired_distance, split_distance_threshold.
 
 =item get_frag_distance(\@starts, \@ends, $read_check, $msize), get_split_distance(\@read_starts, \@lengths), paired_support($hash, $id, $read, $pair)

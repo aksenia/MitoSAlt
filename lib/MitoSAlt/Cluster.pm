@@ -9,14 +9,13 @@ our @EXPORT_OK = qw(get_cluster build_results print_result);
 
 sub get_cluster{
   my $delhash = shift;
+  my $bps = shift;
+  my $bpe = shift;
   my $breakthreshold = shift;
-  my $tag = shift;
   my $opt = shift;
   my ($sortBed,$clusterBed) = @{$opt}{qw(sortBed clusterBed)};
-  my $bps = "tmp_".$tag."_bps.bed";
-  my $bpe = "tmp_".$tag."_bpe.bed";
-  my $bpsc = "tmp_".$tag."_bps.cls";
-  my $bpec = "tmp_".$tag."_bpe.cls";
+  my $bpsc = ($bps =~ s/\.bed$//r).".cls";
+  my $bpec = ($bpe =~ s/\.bed$//r).".cls";
   my $clusterhash;
 
   run("$sortBed -i $bps|$clusterBed -s -d $breakthreshold -i stdin > $bpsc");
@@ -198,9 +197,9 @@ MitoSAlt::Cluster - split-read breakpoints to clusters with mutant and reference
 
 =over
 
-=item get_cluster($delhash, $breakthreshold, $tag, \%settings)
+=item get_cluster($delhash, $bps_bed, $bpe_bed, $breakthreshold, \%settings)
 
-Cluster the breakpoint starts and ends (C<tmp_E<lt>tagE<gt>_bps.bed>, C<_bpe.bed>) with bedtools; returns the reads per cluster C<clusterE<lt>startE<gt>_E<lt>endE<gt>>.
+Cluster the breakpoint starts and ends (from C<process_hash>) with bedtools into C<.cls> files next to them; returns the reads per cluster C<clusterE<lt>startE<gt>_E<lt>endE<gt>>.
 Settings: sortBed, clusterBed.
 
 =item build_results($clusterhash, $nosplit_bed, $refchr, $cluster_threshold, $tag, \%settings)

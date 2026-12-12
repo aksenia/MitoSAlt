@@ -246,12 +246,13 @@ if($i_del eq 'yes'){
   my %split_opt = (msize => $msize, refchr => $refchr, dloop1 => $dloop1, dloop2 => $dloop2, split_length => $split_length,
                    deletion_threshold_min => $deletion_threshold_min, deletion_threshold_max => $deletion_threshold_max,
                    paired_distance => $paired_distance, split_distance_threshold => $split_distance_threshold);
-  my $delhash = &process_hash($hash,$bedfile,$breakpointfile,$tag,\%split_opt);
+  my ($bps,$bpe) = ("tmp_${tag}_bps.bed","tmp_${tag}_bpe.bed");
+  my $delhash = &process_hash($hash,$bedfile,$breakpointfile,$bps,$bpe,\%split_opt);
   summary_set(split_reads => count_lines($breakpointfile));
 
   print scalar(localtime).": Build split read clusters\n";
   my %cluster_opt = (sortBed => $sortBed, clusterBed => $clusterBed, intersectBed => $intersectBed, breakspan => $breakspan);
-  my $clusterhash = &get_cluster($delhash,$breakthreshold,$tag,\%cluster_opt);
+  my $clusterhash = &get_cluster($delhash,$bps,$bpe,$breakthreshold,\%cluster_opt);
 
   print scalar(localtime).": Generate and print results\n";
   my $clustercount = &build_results($clusterhash,$nosplitbed_file,$refchr,$cluster_threshold,$tag,\%cluster_opt);

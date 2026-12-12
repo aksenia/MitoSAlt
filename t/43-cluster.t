@@ -47,7 +47,7 @@ SKIP: {
   write_file('tmp_T_bpe.bed', map { ['chrM', $_->[1], $_->[1], $_->[0], 0, $_->[2]] }
     ['a', 5000, '+'], ['b', 5008, '+'], ['c', 5002, '-'], ['d', 9000, '+'], ['f', 5010, '+']);
   my $delhash = {map { $_ => {id => $_} } qw(a b c d e f)};
-  my $clusters = get_cluster($delhash, 10, 'T', \%opt);
+  my $clusters = get_cluster($delhash, 'tmp_T_bps.bed', 'tmp_T_bpe.bed', 10, \%opt);
   my %by_read = map { my $cl = $_; map { $_ => $cl } keys %{$clusters->{$cl}} } keys %$clusters;
   is_deeply [sort keys %by_read], [qw(a b c d f)], 'get_cluster: reads without breakpoints dropped';
   is $by_read{a}, $by_read{b}, 'get_cluster: breakpoints within the threshold share a cluster';
