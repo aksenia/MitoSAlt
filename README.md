@@ -151,7 +151,8 @@ Every file name starts with the study name:
 | `indel/<study name>.breakpoint` | `i_del` | One split read per line |
 | `indel/<study name>.cluster` | `i_del` | Split reads grouped into events |
 | `indel/<study name>.tsv` | `i_del` | The final deletions and duplications |
-| `plot/<study name>.pdf` | `i_del` | Circular plot of the final events, coloured by heteroplasmy |
+| `indel/<study name>.events.tsv` | `i_del` | The events as the plot draws them |
+| `plot/<study name>.pdf` | `i_del` | Circular plot of the final events, coloured by heteroplasmy; not written when there are no events |
 | `log/<study name>.log`, `log/<study name>.summary.tsv` | all | See [Exit codes and run summary](#exit-codes-and-run-summary) |
 
 ### `.breakpoint`
@@ -166,7 +167,7 @@ Columns: cluster ID, read names in the cluster, breakpoint starts, breakpoint en
 
 ### `.tsv`
 
-`delplot.R` keeps the clusters whose heteroplasmy reaches `hplimit`, classifies each as a deletion or duplication, looks for repeats at its breakpoints and writes the `.tsv` and the plot. Heteroplasmy is the percentage of reads with the event among the reads with the event and the wild-type reads at its breakpoints; `hplimit` is a percentage too, so the default 0.01 means 0.01%. A header-only `.tsv` means no event passed the filters.
+`MitoSAlt.pl` keeps the clusters whose heteroplasmy reaches `hplimit`, classifies each as a deletion or duplication, looks for repeats at its breakpoints and writes the `.tsv` and `.events.tsv`; `delplot.R` draws the plot from `.events.tsv`. Heteroplasmy is the percentage of reads with the event among the reads with the event and the wild-type reads at its breakpoints; `hplimit` is a percentage too, so the default 0.01 means 0.01%. A header-only `.tsv` means no event passed the filters.
 
 | Column | Description |
 |---|---|
@@ -175,8 +176,8 @@ Columns: cluster ID, read names in the cluster, breakpoint starts, breakpoint en
 | `alt.reads` | Number of reads supporting breakpoints within cluster |
 | `ref.reads` | Number of wild-type reads overlapping all the breakpoints within a cluster |
 | `heteroplasmy` | Estimated heteroplasmy, in percent |
-| `del.start.range` | Range of start positions for all the breakpoints falling within a cluster (used to plot the deletions/duplications) |
-| `del.end.range` | Range of end positions for all the breakpoints falling within a cluster (used to plot the deletions/duplications) |
+| `del.start.range` | Range of start positions for all the breakpoints falling within a cluster |
+| `del.end.range` | Range of end positions for all the breakpoints falling within a cluster |
 | `del.size` | Size of deletion if the reads represent a deletion |
 | `final.event` | Classification of the structural alteration as a deletion or duplication |
 | `final.start` | Start position based on classification |
@@ -185,6 +186,21 @@ Columns: cluster ID, read names in the cluster, breakpoint starts, breakpoint en
 | `seq1` | Sequence at the 5' breakpoint |
 | `seq2` | Sequence at the 3' breakpoint |
 | `seq` | Repeat sequence detected |
+
+### `.events.tsv`
+
+The events of the `.tsv`, in the same order, with the values the plot uses; header only when there are no events. The breakpoints are the cluster medians before the start and end of D-loop events are swapped for the `.tsv`.
+
+| Column | Description |
+|---|---|
+| `cluster.id` | As in the `.tsv` |
+| `del.start.median`, `del.end.median` | Median breakpoint start and end of the cluster |
+| `heteroplasmy` | Estimated heteroplasmy, in percent, at full precision as in `.cluster` |
+| `dloop` | `yes` when the reads map in inverse orientation (last column of `.breakpoint`): the event spans position 1 |
+| `del.size` | As in the `.tsv` |
+| `final.event` | As in the `.tsv` |
+
+To redraw the plot, for example with another file name: `Rscript delplot.R indel/<study name>.events.tsv <MT genome length> <pdf file>`. It needs R with the plotrix package.
 
 ## Exit codes and run summary
 

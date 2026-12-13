@@ -1,11 +1,6 @@
 #PRINT WARNINGS AS THEY OCCUR SO THEY END UP IN THE RUN LOG NEXT TO THE STEP THAT CAUSED THEM
 options(warn=1)
 
-#setup.sh INSTALLS R PACKAGES INTO bin/ OF THE MITOSALT DIRECTORY
-script.arg<-grep("^--file=",commandArgs(trailingOnly=FALSE),value=TRUE)
-script.dir<-if(length(script.arg)==1) dirname(normalizePath(sub("^--file=","",script.arg))) else getwd()
-.libPaths(c(file.path(script.dir,"bin"),.libPaths()))
-
 required.packages<-c("plotrix")
 missing.packages<-required.packages[!sapply(required.packages,requireNamespace,quietly=TRUE)]
 if(length(missing.packages)>0){

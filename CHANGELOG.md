@@ -8,9 +8,15 @@
 - UCSC tools 469 instead of v369.
 - Single-end reads run with `MitoSAlt.pl --single-end` (or `--se`). `MitoSAlt_SE.pl` is kept and runs `MitoSAlt.pl --single-end`, so paired and single end share one script.
 - Single-end runs keep `tmp_<study name>.bg` when `rmtmp = no`, as paired-end runs do.
+- Events are called by `MitoSAlt.pl` (`lib/MitoSAlt/Events.pm`) instead of `delplot.R`, with the same results. `delplot.R` only draws the plot and takes `<events file> <MT genome length> <pdf file>`; the earlier arguments, including the optional plot and TSV directories, are gone.
+- R needs only the plotrix package: Biostrings and RColorBrewer are no longer used.
+- `delplot.R` no longer looks for R packages in `bin/` of the MitoSAlt directory. Packages installed there by an older `setup.sh` are found with `R_LIBS=<MitoSAlt directory>/bin`.
+- `MitoSAlt.pl` loads its modules from `lib/` next to the script, so `lib/` must be installed with it; a symlink to `MitoSAlt.pl` works.
+- Clusters without reads in the `.breakpoint` file still stop the run with exit 2, now with the message from `MitoSAlt.pl` (`<n> of <m> clusters in ... have no reads in ...`).
 
 ### Added
 - Tests run in GitHub Actions on every push and pull request.
+- `indel/<study name>.events.tsv`: the events with the values the plot uses, written in every run (header only when there are no events) and kept by `rmtmp`.
 
 ### Fixed
 - **Changes results:** when both mates of a pair align at the same place (fragments shorter than a read), both are kept. The duplicate check ignored the mate, so mate 2 was dropped.
@@ -25,6 +31,9 @@
 - With `cn_mt = yes`, contigs in `gsize` that are not in `faindex` stop the run with exit 1 before mapping; `sambamba` crashed on them.
 - With `cn_mt = yes`, a `gsize` that lists `refchr` stops the run with exit 1: random regions on MT made MT-only input look nuclear.
 - `delplot.R` finds the repeat at the breakpoints (`seq` column) for any `flank`; the search window was fixed to `flank = 15`.
+- `heteroplasmy` in the `.tsv` is written without leading spaces and never in scientific notation. The fourth decimal can differ from before in rare rounding ties.
+- The `.tsv` rows are sorted by cluster ID in byte order, then by D-loop value, the same in every locale.
+- Events below 0.005% heteroplasmy are drawn in the lightest colour. Before, they were left out of the plot, and with `hplimit` below 0.005 the run could stop before writing the `.tsv`.
 
 ## 1.1.2
 
