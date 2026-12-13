@@ -8,7 +8,7 @@ use FindBin;
 use lib "$FindBin::Bin/lib";
 use MitoTest qw($DATA have have_r workdir write_config run_mitosalt write_gz read_tsv);
 
-my @r = qw(Biostrings plotrix RColorBrewer);
+my @r = qw(plotrix);
 plan skip_all => "needs bedtools and the R packages @r" unless have('bedtools') && have_r(@r);
 
 # 470 split reads, each with its own start and end cluster. Start ranks map to end ranks

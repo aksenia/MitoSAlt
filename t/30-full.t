@@ -9,7 +9,7 @@ use lib "$FindBin::Bin/lib";
 use MitoTest qw($DATA have have_r workdir write_config run_mitosalt read_gz write_gz read_tsv read_scenarios);
 
 my @tools = qw(hisat2 hisat2-build lastal lastdb last-split maf-convert samtools bedtools bedGraphToBigWig reformat.sh);
-my @r = qw(Biostrings plotrix RColorBrewer);
+my @r = qw(plotrix);
 plan skip_all => "needs @tools and the R packages @r" unless have(@tools) && have_r(@r);
 
 my $dir = workdir();

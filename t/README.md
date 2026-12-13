@@ -32,7 +32,7 @@ KEEP=1 prove -v t/30-full.t
 | `05-configs.t` | The shipped human and mouse configs name the same tools | Perl | 1 s |
 | `10-config.t` | Bad input or configuration stops with exit code 1 and a clear message | Perl | 1 s |
 | `15-exit-codes.t` | A failed step stops with exit code 2; input without usable MT alignments with exit code 3 | bedtools, Rscript | 2 s |
-| `20-idel.t` | Deletion calling from stored LAST alignments, for every scenario below | bedtools; R with Biostrings, plotrix, RColorBrewer | 20 s |
+| `20-idel.t` | Deletion calling from stored LAST alignments, for every scenario below | bedtools; R with plotrix | 20 s |
 | `22-settings.t` | How `hplimit` and `mismap_threshold` filter; `evalue_threshold` is read as `mismap_threshold` and `sizelimit` is ignored, each with a warning | bedtools; R packages as above | 5 s |
 | `23-outputs.t` | The `sample` column, the fragment lengths in `.breakpoint`, the header-only TSV of a sample without events, the events file and plot with and without events, and wrong `delplot.R` arguments | bedtools; R packages as above | 4 s |
 | `25-cluster-ids.t` | Two events whose cluster numbers join to the same ID stay separate | bedtools; R packages as above | 3 s |

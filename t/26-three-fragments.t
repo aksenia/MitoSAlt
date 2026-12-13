@@ -8,7 +8,7 @@ use FindBin;
 use lib "$FindBin::Bin/lib";
 use MitoTest qw($DATA have have_r workdir write_config run_mitosalt write_gz);
 
-my @r = qw(Biostrings plotrix RColorBrewer);
+my @r = qw(plotrix);
 plan skip_all => "needs bedtools and the R packages @r" unless have('bedtools') && have_r(@r);
 
 # LAST tab row: MT start and length, read name, start in the read

@@ -7,7 +7,7 @@ use FindBin;
 use lib "$FindBin::Bin/lib";
 use MitoTest qw($DATA have have_r workdir write_config run_mitosalt write_gz);
 
-my @r = qw(Biostrings plotrix RColorBrewer);
+my @r = qw(plotrix);
 plan skip_all => "needs bedtools and the R packages @r" unless have('bedtools') && have_r(@r);
 
 # Five pairs whose fragment is shorter than a read, so both mates are split the same way at

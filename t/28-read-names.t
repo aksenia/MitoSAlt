@@ -6,7 +6,7 @@ use FindBin;
 use lib "$FindBin::Bin/lib";
 use MitoTest qw(have have_r tab_row run_idel read_rows);
 
-my @r = qw(Biostrings plotrix RColorBrewer);
+my @r = qw(plotrix);
 plan skip_all => "needs bedtools and the R packages @r" unless have('bedtools') && have_r(@r);
 
 my @rows;
