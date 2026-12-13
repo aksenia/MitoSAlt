@@ -6,7 +6,7 @@ use List::Util qw(max min);
 use POSIX qw(ceil floor);
 use MitoSAlt::Error qw(fail);
 
-our @EXPORT_OK = qw(read_mt_fasta call_events write_tsv touches_ori repeat_seq r_num);
+our @EXPORT_OK = qw(read_mt_fasta call_events write_tsv write_events touches_ori repeat_seq r_num);
 
 sub read_mt_fasta{
   my $file = shift;
@@ -94,7 +94,9 @@ sub event{
   $fstart = 1 if $fstart == $mlength + 1;
   my ($seq1,$seq2,$repeat) = repeat_seq($seq,$fstart - 1,$fend,$opt->{flank});
 
+  #start_median, end_median, perc, dloop: FOR THE PLOT, WHICH DRAWS BREAKPOINTS BEFORE THE D-LOOP SWAP
   return {cluster => $id, alt => $c->{alt}, ref => $c->{ref}, heteroplasmy => sprintf("%.4f",$c->{perc}),
+          start_median => r_num($ds), end_median => r_num($de), perc => $c->{perc}, dloop => $dloop ? 'yes' : 'no',
           start_range => join(' - ',map {r_num($_)} @$start_range), end_range => join(' - ',map {r_num($_)} @$end_range),
           size => r_num($delsize), type => $dup ? 'dup' : 'del',
           final_start => r_num($fstart), final_end => r_num($fend), final_size => r_num($fsize),
@@ -175,6 +177,19 @@ sub write_tsv{
   return;
 }
 
+sub write_events{
+  my $events = shift;
+  my $eventsfile = shift;
+
+  open(my $out,'>',$eventsfile) or fail(2,"Cannot open $eventsfile: $!");
+  print {$out} join("\t",qw(cluster.id del.start.median del.end.median heteroplasmy dloop del.size final.event)),"\n";
+  foreach my $ev (@$events){
+    print {$out} join("\t",@{$ev}{qw(cluster start_median end_median perc dloop size type)}),"\n";
+  }
+  close($out) or fail(2,"Cannot write $eventsfile: $!");
+  return;
+}
+
 1;
 
 __END__
@@ -199,6 +214,10 @@ Settings: orihs, orihe, orils, orile, hplimit, flank.
 =item write_tsv($events, $tsvfile, $sample)
 
 Write the events table; header only when there are no events.
+
+=item write_events($events, $eventsfile)
+
+Write what delplot.R draws: breakpoint medians before the D-loop swap, heteroplasmy as in the cluster file, D-loop, size and event type; header only when there are no events.
 
 =item touches_ori($region_start, $region_end, $start, $end)
 

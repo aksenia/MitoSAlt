@@ -1,4 +1,4 @@
-# MitoSAlt::Events: R number format, origin rule, repeat search, events from cluster and breakpoint files, MT FASTA
+# MitoSAlt::Events: R number format, origin rule, repeat search, events from cluster and breakpoint files, events file, MT FASTA
 use strict;
 use warnings;
 use Test::More;
@@ -6,7 +6,7 @@ use FindBin;
 use Cwd qw(getcwd);
 use lib "$FindBin::Bin/lib", "$FindBin::Bin/../lib";
 use MitoTest qw(workdir);
-use MitoSAlt::Events qw(read_mt_fasta call_events touches_ori repeat_seq r_num);
+use MitoSAlt::Events qw(read_mt_fasta call_events write_events touches_ori repeat_seq r_num);
 
 my $cwd = getcwd();
 my $dir = workdir();
@@ -20,6 +20,8 @@ sub write_file {
 }
 
 sub error_of { my ($code) = @_; eval { $code->() }; return $@ }
+
+sub slurp { my ($name) = @_; open my $fh, '<', $name or die $!; local $/; return <$fh> }
 
 # values checked against R 4.3.3 paste() and write.table()
 my %r = ('1.5' => 1.5, '16568.5' => 16568.5, '1e+05' => 100000, '1e-04' => 0.0001, '123456' => 123456,
@@ -77,6 +79,17 @@ is_deeply \@got, [
   ['cY_1', 2, '2.5', '5.0000', '20 - 20', '100 - 100', 80, 'dup', 1, 20, 20, 'NA'],
   ['cY_1', 2, '2.5', '5.0000', '100 - 100', '20 - 20', 20, 'dup', 21, 100, 80, 'NA'],
 ], 'call_events: byte order of cluster ID, D-loop no before yes (R3 sorts before r2), flip, wrap to 1, hplimit, double ref column';
+
+# medians before the D-loop swap, heteroplasmy as in the cluster file
+write_events(call_events('a.cluster', 'a.breakpoint', $genome, \%opt), 'a.events.tsv');
+write_file('d.cluster', ['cX_1', 'r1', '40', '60', '30', '40', 4, 9, '1.50']);
+write_events(call_events('d.cluster', 'a.breakpoint', $genome, \%opt), 'd.events.tsv');
+write_events([], 'none.events.tsv');
+my $header = "cluster.id\tdel.start.median\tdel.end.median\theteroplasmy\tdloop\tdel.size\tfinal.event\n";
+is slurp('a.events.tsv'), $header . "cX_1\t11.5\t60.5\t5\tno\t49\tdel\ncY_1\t20\t100\t5\tno\t80\tdup\ncY_1\t20\t100\t5\tyes\t20\tdup\n",
+  'write_events: columns, rows in TSV order, medians before the D-loop swap';
+is slurp('d.events.tsv'), $header . "cX_1\t40\t60\t1.50\tno\t20\tdel\n", 'write_events: heteroplasmy text kept';
+is slurp('none.events.tsv'), $header, 'write_events: header only without events';
 
 write_file('b.cluster', ['cX_1', 'r1', '40', '60', '30', '40', 4, 100000, 5]);
 my ($ev) = @{ call_events('b.cluster', 'a.breakpoint', $genome, \%opt) };

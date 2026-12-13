@@ -9,6 +9,7 @@ use MitoSAlt::Config qw(read_config check_steps check_setup);
 use MitoSAlt::SplitReads qw(check_paired build_hash remove_duplicates print_bed process_hash);
 use MitoSAlt::Cluster qw(get_cluster build_results print_result);
 use MitoSAlt::Map qw(map_nu_mt enriched_fastq map_mt copy_number);
+use MitoSAlt::Events qw(read_mt_fasta call_events write_tsv write_events);
 use Cwd qw(getcwd);
 use Sys::Hostname qw(hostname);
 use Getopt::Long qw(GetOptions);
@@ -115,11 +116,17 @@ if($step{i_del}){
   #PLOT DELETIONS
   print scalar(localtime).":Plot deletions/duplications\n";
   my $tsvfile = "indel/$tag.tsv";
+  my $eventsfile = "indel/$tag.events.tsv";
+  my $pdffile = "plot/$tag.pdf";
   #A PLOT FROM AN EARLIER RUN WOULD OTHERWISE REMAIN WHEN THIS RUN FINDS NO EVENTS
-  unlink $tsvfile,"plot/$tag.pdf";
-  run("Rscript '$RealBin/delplot.R' ".join(' ',@{$cfg}{qw(msize orihs orihe orils orile)},$clusterfile,$breakpointfile,$tag,@{$cfg}{qw(hplimit MT_fasta flank)}));
-  abort(2,"delplot.R did not write $tsvfile") unless -s $tsvfile;
-  summary_set(events_reported => count_lines($tsvfile) - 1);
+  unlink $tsvfile,$eventsfile,$pdffile;
+  my $seq = read_mt_fasta($cfg->{MT_fasta});
+  my %event_opt = map {$_ => $cfg->{$_}} qw(orihs orihe orils orile hplimit flank);
+  my $events = call_events($clusterfile,$breakpointfile,$seq,\%event_opt);
+  write_tsv($events,$tsvfile,$tag);
+  write_events($events,$eventsfile);
+  run("Rscript '$RealBin/delplot.R' $eventsfile ".length($seq)." $pdffile") if @$events;
+  summary_set(events_reported => scalar @$events);
 }
 
 #nu_* AND cn_* FILES ONLY WHEN THEIR STEP RAN: OTHERWISE THEY ARE LEFT FROM AN EARLIER RUN

@@ -47,17 +47,30 @@ my @neg_lines = read_lines("$neg/indel/neg.tsv");
 is scalar @neg_lines, 1, 'no events: header only';
 is $neg_lines[0], (read_lines("$dir/indel/single.tsv"))[0], 'no events: same columns as with events';
 
+# The events file for the plot is kept; R draws only when there are events
+my $events_header = join("\t", qw(cluster.id del.start.median del.end.median heteroplasmy dloop del.size final.event));
+my @ev_lines = read_lines("$dir/indel/single.events.tsv");
+is $ev_lines[0], $events_header, 'events file: header';
+is scalar @ev_lines, 1 + @$rows, 'events file: one row per event';
+ok -s "$dir/plot/single.pdf", 'events: plot written';
+is_deeply [read_lines("$neg/indel/neg.events.tsv")], [$events_header], 'no events: events file header only';
+ok !-e "$neg/plot/neg.pdf", 'no events: no plot';
+
 open my $fh, '<', "$dir/indel/single.breakpoint" or die $!;
 my ($bp) = grep { $_->[1] eq 'r999999_1' } map { chomp; [split /\t/] } <$fh>;
 ok $bp, 'three-fragment read in .breakpoint';
 is "@{$bp // []}[5, 6]", '50 61', 'fragment lengths are those of the two kept';
 
-# A call in the old argument order (with sizelimit after orile) stops with a clear message
-my $old_call = qq{cd '$dir' && Rscript '$ROOT/delplot.R' 16569 16081 407 5730 5763 10000 }
-             . qq{indel/single.cluster indel/single.breakpoint single 0.01 '$DATA/rCRS.fa' 15 2>&1};
-my $old_out = `$old_call`;
-isnt $?, 0, 'delplot.R old argument order: fails';
-like $old_out, qr/Arguments must be numbers: hplimit \(argument 9\) = 'single'/, 'delplot.R old argument order: message';
+# delplot.R arguments: count, MT length, events file
+for my $case (['too few', 'indel/single.events.tsv 16569', qr/delplot\.R expects 3 arguments, got 2/],
+              ['length not a number', 'indel/single.events.tsv single plot/x.pdf', qr/Argument 2 \(MT length\) must be a number, got 'single'/],
+              ['missing events file', 'indel/none.events.tsv 16569 plot/x.pdf', qr/Input file not found: indel\/none\.events\.tsv/]) {
+  my ($name, $call_args, $message) = @$case;
+  my $out = `cd '$dir' && Rscript '$ROOT/delplot.R' $call_args 2>&1`;
+  isnt $?, 0, "delplot.R $name: fails";
+  like $out, $message, "delplot.R $name: message";
+}
+ok !-e "$dir/plot/x.pdf", 'delplot.R wrong arguments: no plot';
 
 # Lines of a file without newlines
 sub read_lines {
