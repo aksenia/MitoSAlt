@@ -102,7 +102,7 @@ sub check_setup{
     push @files, qw(gsize);
   }
   if($i_del eq 'yes'){
-    push @tools, qw(sortBed clusterBed intersectBed);
+    push @tools, qw(sortBed clusterBed);
     push @files, qw(MT_fasta);
     push @problems, "Rscript not found in PATH" unless find_executable('Rscript');
     push @problems, "delplot.R not found in $script_dir" unless -f "$script_dir/delplot.R";
