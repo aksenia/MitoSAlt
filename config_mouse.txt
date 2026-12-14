@@ -6,7 +6,6 @@ mfcv = maf-convert
 reformat = reformat.sh
 samtools = samtools
 sambamba = sambamba
-b2fq = bamToFastq
 gcov = genomeCoverageBed
 sortBed = sortBed
 clusterBed = clusterBed

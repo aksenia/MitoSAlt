@@ -36,7 +36,7 @@ sub read_config{
   }
 
   #RETIRED KEYS, ACCEPTED SO EXISTING CONFIGURATIONS RUN
-  for my $key (qw(sizelimit intersectBed)){
+  for my $key (qw(sizelimit intersectBed b2fq)){
     warn "Key '$key' is not used and is ignored\n" if defined delete $User_Preferences->{$key};
   }
 
