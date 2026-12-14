@@ -13,6 +13,7 @@
 - `delplot.R` no longer looks for R packages in `bin/` of the MitoSAlt directory. Packages installed there by an older `setup.sh` are found with `R_LIBS=<MitoSAlt directory>/bin`.
 - `MitoSAlt.pl` loads its modules from `lib/` next to the script, so `lib/` must be installed with it; a symlink to `MitoSAlt.pl` works.
 - Clusters without reads in the `.breakpoint` file still stop the run with exit 2, now with the message from `MitoSAlt.pl` (`<n> of <m> clusters in ... have no reads in ...`).
+- `i_del` counts the reference reads at each breakpoint in Perl, reading the non-split reads once, instead of running `intersectBed` over all of them for every breakpoint. Results are the same; `i_del` is much faster and writes far less to disk when there are many clusters. `tmp_<study name>.split.{start,end}.bed` and `tmp_<study name>.intersect.{start,end}.bed` are no longer written.
 - `intersectBed` is no longer used: `i_del` does not require it and the shipped configurations no longer set it. Configurations that still set it run, with a warning.
 - `b2fq` is retired: it was never used. The shipped configurations no longer set it; configurations that still set it run, with a warning.
 
