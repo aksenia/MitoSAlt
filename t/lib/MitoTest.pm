@@ -15,7 +15,7 @@ our $DATA = "$FindBin::Bin/data";
 # Tools as found in PATH; MitoSAlt accepts a command with arguments
 my %TOOLS = (
   hisat2 => 'hisat2', lastal => 'lastal', lastsp => 'last-split', mfcv => 'maf-convert',
-  samtools => 'samtools', gcov => 'bedtools genomecov', intersectBed => 'bedtools intersect',
+  samtools => 'samtools', gcov => 'bedtools genomecov',
   sortBed => 'bedtools sort', clusterBed => 'bedtools cluster', bg2bw => 'bedGraphToBigWig',
 );
 

@@ -8,7 +8,6 @@ samtools = samtools
 sambamba = sambamba
 b2fq = bamToFastq
 gcov = genomeCoverageBed
-intersectBed = intersectBed
 sortBed = sortBed
 clusterBed = clusterBed
 randomBed = randomBed

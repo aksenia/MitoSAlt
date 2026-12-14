@@ -55,15 +55,16 @@ my $log;
 is $rc, 3, 'evalue_threshold 0.0001: used as mismap_threshold, exit 3';
 like $log, qr/WARNING: Key 'evalue_threshold' is deprecated, use 'mismap_threshold'/, 'evalue_threshold: deprecation warning';
 
-# The retired key sizelimit is still accepted, with a warning
+# The retired keys sizelimit and intersectBed are still accepted, with a warning
 $dir = workdir();
 make_path("$dir/tab");
 write_gz("$dir/tab/s1.tab.gz", @lines);
 $config = write_config($dir, nu_mt => 'no', o_mt => 'no', i_del => 'yes');
-{ open my $fh, '>>', $config or die $!; print {$fh} "sizelimit = 10000\n"; close $fh or die $! }
+{ open my $fh, '>>', $config or die $!; print {$fh} "sizelimit = 10000\nintersectBed = intersectBed\n"; close $fh or die $! }
 ($rc, $log) = run_mitosalt($dir, 'MitoSAlt.pl', $config, $fq, $fq, 's1');
-is $rc, 0, 'sizelimit: exit 0' or diag $log;
+is $rc, 0, 'retired keys: exit 0' or diag $log;
 like $log, qr/WARNING: Key 'sizelimit' is not used and is ignored/, 'sizelimit: warning';
+like $log, qr/WARNING: Key 'intersectBed' is not used and is ignored/, 'intersectBed: warning';
 
 # flank sets the sequence shown around each breakpoint; the 13 bp repeat at the single deletion is found at any flank
 for my $flank (15, 20) {

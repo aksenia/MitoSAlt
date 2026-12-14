@@ -13,6 +13,7 @@
 - `delplot.R` no longer looks for R packages in `bin/` of the MitoSAlt directory. Packages installed there by an older `setup.sh` are found with `R_LIBS=<MitoSAlt directory>/bin`.
 - `MitoSAlt.pl` loads its modules from `lib/` next to the script, so `lib/` must be installed with it; a symlink to `MitoSAlt.pl` works.
 - Clusters without reads in the `.breakpoint` file still stop the run with exit 2, now with the message from `MitoSAlt.pl` (`<n> of <m> clusters in ... have no reads in ...`).
+- `intersectBed` is no longer used: `i_del` does not require it and the shipped configurations no longer set it. Configurations that still set it run, with a warning.
 
 ### Added
 - Tests run in GitHub Actions on every push and pull request.

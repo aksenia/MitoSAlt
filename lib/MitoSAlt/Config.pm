@@ -35,8 +35,10 @@ sub read_config{
     $User_Preferences->{mismap_threshold} = delete $User_Preferences->{evalue_threshold};
   }
 
-  #RETIRED KEY, ACCEPTED SO EXISTING CONFIGURATIONS RUN
-  warn "Key 'sizelimit' is not used and is ignored\n" if defined delete $User_Preferences->{sizelimit};
+  #RETIRED KEYS, ACCEPTED SO EXISTING CONFIGURATIONS RUN
+  for my $key (qw(sizelimit intersectBed)){
+    warn "Key '$key' is not used and is ignored\n" if defined delete $User_Preferences->{$key};
+  }
 
   my @step_keys = qw(dna enriched nu_mt rmtmp o_mt i_del cn_mt);
   my @param_keys = qw(threads refchr msize exclude orihs orihe orils orile score_threshold mismap_threshold split_length paired_distance deletion_threshold_min deletion_threshold_max breakthreshold cluster_threshold breakspan hplimit flank split_distance_threshold);
