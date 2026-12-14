@@ -57,25 +57,19 @@ sub get_cluster{
 sub build_results{
   my $clusterhash = shift;
   my $tmp = shift;
-  my $refchr = shift;
   my $cluster_read_count_threshold = shift;
   my $opt = shift;
-  my ($intersectBed,$breakspan) = @{$opt}{qw(intersectBed breakspan)};
-  my ($nosplitbed_file,$splitbed_fileS,$splitbed_fileE,$intersectbed_fileS,$intersectbed_fileE) =
-    @{$tmp}{qw(nosplit split_start split_end intersect_start intersect_end)};
-  my $clustercount;  
+  my $breakspan = $opt->{breakspan};
+  my $nosplit = read_nosplit($tmp->{nosplit});
+  my $clustercount;
 
   for my $clusterid (keys %{$clusterhash}){
-    my $cluster_read_count = scalar keys %{$clusterhash->{$clusterid}}; 
-    next if $cluster_read_count < $cluster_read_count_threshold; 
+    my $cluster_read_count = scalar keys %{$clusterhash->{$clusterid}};
+    next if $cluster_read_count < $cluster_read_count_threshold;
 
     print "Check $clusterid\n";
-    #EACH BREAKPOINT COUNTS ITS OWN REFERENCE READS: A READ SPANNING BOTH BREAKPOINTS SUPPORTS BOTH
-    my ($clustercheckS,$clustercheckE);
-    $clustercount->{$clusterid}->{mt} = scalar keys %{$clusterhash->{$clusterid}};    
-
-    open(my $sbeds,'>',$splitbed_fileS) or fail(2,"Cannot open $splitbed_fileS: $!");
-    open(my $sbede,'>',$splitbed_fileE) or fail(2,"Cannot open $splitbed_fileE: $!");
+    $clustercount->{$clusterid}->{mt} = scalar keys %{$clusterhash->{$clusterid}};
+    my (%points_start,%points_end);
 
     for my $readid (keys %{$clusterhash->{$clusterid}}){
       my $breakstart = $clusterhash->{$clusterid}->{$readid}->{breakstart};
@@ -89,56 +83,69 @@ sub build_results{
       push(@{$clustercount->{$clusterid}->{lenstarts}},$lenstart);
       push(@{$clustercount->{$clusterid}->{lenends}},$lenend);
 
-      print $sbeds "$refchr\t$breakstart\t$breakstart\n";
-      print $sbede "$refchr\t$breakend\t$breakend\n";
+      $points_start{$breakstart} = 1;
+      $points_end{$breakend} = 1;
     }
-    close($sbeds) or fail(2,"Cannot write $splitbed_fileS: $!");
-    close($sbede) or fail(2,"Cannot write $splitbed_fileE: $!");
-
-    run("sort -u -k2,2n -k3 $splitbed_fileS -o $splitbed_fileS");
-    run("sort -u -k2,2n -k3 $splitbed_fileE -o $splitbed_fileE");
-
-    run("$intersectBed -wo -sorted -a $nosplitbed_file -b $splitbed_fileS > $intersectbed_fileS");
-    open(my $is,'<',$intersectbed_fileS) or fail(2,"Cannot open $intersectbed_fileS: $!");
-    while(<$is>){
-      my $line = $_;
-      chomp($line);
-      my @crd = split(/\t/,$line);
-      my $start = $crd[1];
-      my $end = $crd[2];
-      my $name = $crd[3];
-      my $breakstart = $crd[5];
-      next if exists $clustercheckS->{$name};
-      my $diffstart = $breakstart - $start;
-      my $diffend = $end - $breakstart;
-      next if $diffstart <= $breakspan || $diffend <= $breakspan;
-      $clustercount->{$clusterid}->{wt1}++;
-      $clustercheckS->{$name}++;
-    }
-    close($is) or fail(2,"Cannot read $intersectbed_fileS: $!");
-    unlink $splitbed_fileS,$intersectbed_fileS;
-
-    run("$intersectBed -wo -sorted -a $nosplitbed_file -b $splitbed_fileE > $intersectbed_fileE");
-    open(my $ie,'<',$intersectbed_fileE) or fail(2,"Cannot open $intersectbed_fileE: $!");
-    while(<$ie>){
-      my $line = $_;
-      chomp($line);
-      my @crd = split(/\t/,$line);
-      my $start = $crd[1];
-      my $end = $crd[2];
-      my $name = $crd[3];
-      my $breakend = $crd[5];
-      next if exists $clustercheckE->{$name};
-      my $diffstart = $breakend - $start;
-      my $diffend = $end - $breakend;
-      next if $diffstart <= $breakspan || $diffend <= $breakspan;
-      $clustercount->{$clusterid}->{wt2}++;
-      $clustercheckE->{$name}++;
-    }
-    close($ie) or fail(2,"Cannot read $intersectbed_fileE: $!");
-    unlink $splitbed_fileE,$intersectbed_fileE;
+    #EACH BREAKPOINT COUNTS ITS OWN REFERENCE READS: A READ SPANNING BOTH BREAKPOINTS SUPPORTS BOTH
+    my $wt1 = count_ref_reads($nosplit,\%points_start,$breakspan);
+    my $wt2 = count_ref_reads($nosplit,\%points_end,$breakspan);
+    $clustercount->{$clusterid}->{wt1} = $wt1 if $wt1;
+    $clustercount->{$clusterid}->{wt2} = $wt2 if $wt2;
   }
   return $clustercount;
+}
+
+#NON-SPLIT READS (ALL ON refchr, SORTED BY START: print_bed); STARTS AND ENDS PACKED AS 32-BIT INTEGERS, READ WITH vec
+sub read_nosplit{
+  my $file = shift;
+  my ($starts,$ends,@names) = ('','');
+  my ($maxlen,$prev) = (0,0);
+  open(my $in,'<',$file) or fail(2,"Cannot open $file: $!");
+  while(my $line = <$in>){
+    chomp $line;
+    my (undef,$start,$end,$name) = split(/\t/,$line);
+    fail(2,"$file is not sorted by start at line $.") if $start < $prev;
+    $prev = $start;
+    $starts .= pack('N',$start);
+    $ends .= pack('N',$end);
+    push @names,$name;
+    $maxlen = $end - $start if $end - $start > $maxlen;
+  }
+  close($in) or fail(2,"Cannot read $file: $!");
+  return {starts => \$starts, ends => \$ends, names => \@names, maxlen => $maxlen};
+}
+
+#READS WITH A BREAKPOINT INSIDE (ENDS INCLUDED, AS bedtools intersect FOR A ZERO-LENGTH INTERVAL)
+#AND MORE THAN breakspan ON BOTH SIDES OF IT; A READ NAME COUNTS ONCE
+sub count_ref_reads{
+  my $nosplit = shift;
+  my $points = shift;
+  my $breakspan = shift;
+  my ($starts,$ends,$names) = @{$nosplit}{qw(starts ends names)};
+  my $n = @{$names};
+  my @points = sort {$a <=> $b} keys %{$points};
+  #FIRST READ THAT CAN REACH THE FIRST BREAKPOINT
+  my ($i,$hi) = (0,$n);
+  my $from = $points[0] - $nosplit->{maxlen};
+  while($i < $hi){
+    my $mid = int(($i + $hi)/2);
+    if(vec($$starts,$mid,32) < $from){$i = $mid + 1;}else{$hi = $mid;}
+  }
+  #FIRST BREAKPOINT AT OR AFTER THE READ START: MOVES FORWARD ONLY, AS THE STARTS ARE SORTED
+  my $first = 0;
+  my %counted;
+  for(; $i < $n; $i++){
+    my $start = vec($$starts,$i,32);
+    last if $start > $points[-1];
+    $first++ while $points[$first] < $start;
+    my $end = vec($$ends,$i,32);
+    for(my $k = $first; $k < @points && $points[$k] <= $end; $k++){
+      next unless $points[$k] - $start > $breakspan && $end - $points[$k] > $breakspan;
+      $counted{$names->[$i]} = 1;
+      last;
+    }
+  }
+  return scalar keys %counted;
 }
 
 sub print_result{
@@ -195,10 +202,10 @@ MitoSAlt::Cluster - split-read breakpoints to clusters with mutant and reference
 Cluster the breakpoint starts and ends (temporary files C<bps>, C<bpe> from C<process_hash>) with bedtools into C<bps_cls>, C<bpe_cls>; returns the reads per cluster C<clusterE<lt>startE<gt>_E<lt>endE<gt>>.
 Settings: sortBed, clusterBed.
 
-=item build_results($clusterhash, $tmp, $refchr, $cluster_threshold, \%settings)
+=item build_results($clusterhash, $tmp, $cluster_threshold, \%settings)
 
 For clusters with at least C<$cluster_threshold> reads, collect breakpoints, names and piece lengths, and count the reads in one piece (temporary file C<nosplit>, from C<print_bed>) that extend more than breakspan on both sides of each breakpoint.
-Settings: intersectBed, breakspan.
+Settings: breakspan.
 
 =item print_result($clustercount, $clusterfile)
 

@@ -118,8 +118,6 @@ sub tmp_files{
     cn_regions => "tmp_random_$tag.bed", cn_depth => "tmp_random_$tag.cov",
     nosplit => "tmp_${tag}_nosplit.bed", bps => "tmp_${tag}_bps.bed", bpe => "tmp_${tag}_bpe.bed",
     bps_cls => "tmp_${tag}_bps.cls", bpe_cls => "tmp_${tag}_bpe.cls",
-    split_start => "tmp_$tag.split.start.bed", split_end => "tmp_$tag.split.end.bed",
-    intersect_start => "tmp_$tag.intersect.start.bed", intersect_end => "tmp_$tag.intersect.end.bed",
   };
 }
 

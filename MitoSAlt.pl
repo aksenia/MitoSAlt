@@ -102,14 +102,16 @@ if($step{i_del}){
   my %split_opt = ((map {$_ => $cfg->{$_}} qw(msize refchr split_length deletion_threshold_min deletion_threshold_max paired_distance split_distance_threshold)),
                    dloop1 => $cfg->{exclude}, dloop2 => $cfg->{msize} - $cfg->{exclude});
   my $delhash = process_hash($hash,$bedfile,$breakpointfile,$tmp->{bps},$tmp->{bpe},\%split_opt);
+  #THE ALIGNMENTS ARE NOT USED AFTER THIS: FREE THEM BEFORE build_results LOADS THE NON-SPLIT READS
+  undef $hash;
   summary_set(split_reads => count_lines($breakpointfile));
 
   print scalar(localtime).": Build split read clusters\n";
-  my %cluster_opt = map {$_ => $cfg->{$_}} qw(sortBed clusterBed intersectBed breakspan);
+  my %cluster_opt = map {$_ => $cfg->{$_}} qw(sortBed clusterBed breakspan);
   my $clusterhash = get_cluster($delhash,$tmp,$cfg->{breakthreshold},\%cluster_opt);
 
   print scalar(localtime).": Generate and print results\n";
-  my $clustercount = build_results($clusterhash,$tmp,$cfg->{refchr},$cfg->{cluster_threshold},\%cluster_opt);
+  my $clustercount = build_results($clusterhash,$tmp,$cfg->{cluster_threshold},\%cluster_opt);
   print_result($clustercount,$clusterfile);
   summary_set(clusters => count_lines($clusterfile));
 

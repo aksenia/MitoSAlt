@@ -39,8 +39,8 @@ is_deeply [lines('out.cluster')], [
 ], 'print_result: lengths NA when missing, missing reference counts 0, mean 0.5 rounds to 0';
 
 SKIP: {
-  skip 'bedtools not in PATH', 19 unless MitoTest::have('bedtools');
-  my %opt = (sortBed => 'bedtools sort', clusterBed => 'bedtools cluster', intersectBed => 'bedtools intersect', breakspan => 15);
+  skip 'bedtools not in PATH', 18 unless MitoTest::have('bedtools');
+  my %opt = (sortBed => 'bedtools sort', clusterBed => 'bedtools cluster', breakspan => 15);
 
   # a and b within 10 bp at both ends; c on the other strand; d far away; f 15 bp from b; e has no breakpoints
   write_file('tmp_T_bps.bed', map { ['chrM', $_->[1], $_->[1], $_->[0], 0, $_->[2]] }
@@ -64,20 +64,19 @@ SKIP: {
             b => {breakstart => 1005, breakend => 5000, lenstart => 55, lenend => 60}},
     cl2 => {d => {breakstart => 3000, breakend => 9000}},
   };
-  my $count = build_results($clusterhash, tmp_files('T'), 'chrM', 2, \%opt);
+  my $count = build_results($clusterhash, tmp_files('T'), 2, \%opt);
   is_deeply [keys %$count], ['cl1'], 'build_results: clusters under the read threshold dropped';
   my $c = $count->{cl1};
   is_deeply [@$c{qw(mt wt1 wt2)}], [2, 2, 2], 'build_results: w1 w3 at the start, w4 w6 at the end; 15 bp on one side not enough';
   is_deeply [map { [sort @{$c->{$_}}] } qw(names starts ends lenstarts lenends)],
     [[qw(a b)], [1000, 1005], [5000, 5000], [50, 55], [60, 60]], 'build_results: per-read values';
-  ok !(grep { -e } map { "tmp_T.$_" } qw(split.start.bed split.end.bed intersect.start.bed intersect.end.bed)), 'build_results: temporary files removed';
 
   # reference reads per cluster [wt1, wt2] for non-split reads [start, end, name]; clusters of one read each unless given
   my $ref_reads = sub {
     my ($breakspan, $reads, %clusters) = @_;
     write_file('tmp_T_nosplit.bed', map { ['chrM', @$_] } @$reads);
     my %hash = map { my $cl = $_; $cl => (ref $clusters{$cl} eq 'HASH' ? $clusters{$cl} : {r => {breakstart => $clusters{$cl}[0], breakend => $clusters{$cl}[1]}}) } keys %clusters;
-    my $count = build_results(\%hash, tmp_files('T'), 'chrM', 1, {%opt, breakspan => $breakspan});
+    my $count = build_results(\%hash, tmp_files('T'), 1, {%opt, breakspan => $breakspan});
     return {map { $_ => [$count->{$_}{wt1} // 0, $count->{$_}{wt2} // 0] } keys %$count};
   };
   is_deeply $ref_reads->(15, [[900, 1100, 'w1']], cA => [1000, 5000], cB => [1000, 7000]),
@@ -93,14 +92,14 @@ SKIP: {
   my $outside = $ref_reads->(-3, [[990, 999, 'w1'], [1001, 1040, 'w2']], c => {a => {breakstart => 1000, breakend => 5000}, b => {breakstart => 1050, breakend => 5000}});
   is_deeply $outside, {c => [0, 0]}, 'build_results: breakspan -3: reads next to the breakpoints but not over them do not count';
   write_file('tmp_T_nosplit.bed');
-  my $none = build_results({c => {r => {breakstart => 1000, breakend => 5000}}}, tmp_files('T'), 'chrM', 1, \%opt);
+  my $none = build_results({c => {r => {breakstart => 1000, breakend => 5000}}}, tmp_files('T'), 1, \%opt);
   ok !exists $none->{c}{wt1} && !exists $none->{c}{wt2}, 'build_results: no reference reads: wt1 and wt2 not set';
   is_deeply $ref_reads->(2.5, [[997, 1100, 'w1'], [998, 1100, 'w2']], c => [1000, 5000]),
     {c => [1, 0]}, 'build_results: fractional breakspan';
   is_deeply $ref_reads->(15, [[900, 1100, 'w1'], [950, 1100, 'w1']], c => [1000, 5000]),
     {c => [1, 0]}, 'build_results: a read name counts once';
   write_file('tmp_T_nosplit.bed', ['chrM', 1000, 1100, 'w1'], ['chrM', 900, 1100, 'w2']);
-  ok !eval { build_results({c => {r => {breakstart => 1050, breakend => 5000}}}, tmp_files('T'), 'chrM', 1, \%opt); 1 } && $@->code == 2,
+  ok !eval { build_results({c => {r => {breakstart => 1050, breakend => 5000}}}, tmp_files('T'), 1, \%opt); 1 } && $@->code == 2,
     'build_results: non-split reads not sorted by start: exit code 2';
 }
 
