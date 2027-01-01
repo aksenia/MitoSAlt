@@ -57,6 +57,17 @@ sub read_config{
   my $javamem = (defined $User_Preferences->{javamem} && $User_Preferences->{javamem} ne '') ? $User_Preferences->{javamem} : 100;
   fail(1,"Key 'javamem' in $config_file must be a whole number of GB, got '$javamem'") unless $single_end || $javamem =~ /^[1-9]\d*$/;
   $User_Preferences->{javamem} = $javamem;
+
+  #OPTIONAL dbdir: RELATIVE DATABASE PATHS ARE READ FROM IT, OTHERWISE FROM THE WORKING DIRECTORY
+  my $dbdir = defined $User_Preferences->{dbdir} ? $User_Preferences->{dbdir} : q{};
+  if($dbdir ne q{}){
+    fail(1,"Key 'dbdir' in $config_file is not a directory: '$dbdir'") unless -d $dbdir;
+    print "Database directory: $dbdir\n";
+    for my $key (qw(hsindex faindex lastindex mtfaindex gsize MT_fasta)){
+      my $path = $User_Preferences->{$key};
+      $User_Preferences->{$key} = "$dbdir/$path" if defined $path && $path ne q{} && $path !~ m{^/};
+    }
+  }
   return $User_Preferences;
 }
 
@@ -157,7 +168,7 @@ MitoSAlt::Config - read the configuration file and check it against the enabled 
 
 Read C<key = value> lines (comments after C<#>), apply the old key names, and check that every
 key is present, steps are yes/no and parameters are numbers. Returns a hash reference;
-C<javamem> defaults to 100.
+C<javamem> defaults to 100. With C<dbdir>, relative database paths are returned with it in front.
 
 =item check_steps($config, $file)
 
