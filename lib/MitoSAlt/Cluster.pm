@@ -95,57 +95,64 @@ sub build_results{
   return $clustercount;
 }
 
-#NON-SPLIT READS (ALL ON refchr, SORTED BY START: print_bed); STARTS AND ENDS PACKED AS 32-BIT INTEGERS, READ WITH vec
+#NON-SPLIT READS (ALL ON refchr, SORTED BY START: print_bed) GROUPED BY START AND END, WITH THE NUMBER OF READS
 sub read_nosplit{
   my $file = shift;
-  my ($starts,$ends,@names) = ('','');
+  my (@starts,@ends,@counts);
   my ($maxlen,$prev) = (0,0);
+  my %row; #ROW OF EACH END AT THE CURRENT START
   open(my $in,'<',$file) or fail(2,"Cannot open $file: $!");
   while(my $line = <$in>){
     chomp $line;
-    my (undef,$start,$end,$name) = split(/\t/,$line);
+    my (undef,$start,$end) = split(/\t/,$line);
     fail(2,"$file is not sorted by start at line $.") if $start < $prev;
+    %row = () if $start > $prev;
     $prev = $start;
-    $starts .= pack('N',$start);
-    $ends .= pack('N',$end);
-    push @names,$name;
+    if(exists $row{$end}){
+      $counts[$row{$end}]++;
+      next;
+    }
+    push @starts,$start;
+    push @ends,$end;
+    push @counts,1;
+    $row{$end} = $#starts;
     $maxlen = $end - $start if $end - $start > $maxlen;
   }
   close($in) or fail(2,"Cannot read $file: $!");
-  return {starts => \$starts, ends => \$ends, names => \@names, maxlen => $maxlen};
+  return {starts => \@starts, ends => \@ends, counts => \@counts, maxlen => $maxlen};
 }
 
 #READS WITH A BREAKPOINT INSIDE (ENDS INCLUDED, AS bedtools intersect FOR A ZERO-LENGTH INTERVAL)
-#AND MORE THAN breakspan ON BOTH SIDES OF IT; A READ NAME COUNTS ONCE
+#AND MORE THAN breakspan ON BOTH SIDES OF IT
 sub count_ref_reads{
   my $nosplit = shift;
   my $points = shift;
   my $breakspan = shift;
-  my ($starts,$ends,$names) = @{$nosplit}{qw(starts ends names)};
-  my $n = @{$names};
+  my ($starts,$ends,$counts) = @{$nosplit}{qw(starts ends counts)};
+  my $n = @{$starts};
   my @points = sort {$a <=> $b} keys %{$points};
-  #FIRST READ THAT CAN REACH THE FIRST BREAKPOINT
+  #FIRST ROW THAT CAN REACH THE FIRST BREAKPOINT
   my ($i,$hi) = (0,$n);
   my $from = $points[0] - $nosplit->{maxlen};
   while($i < $hi){
     my $mid = int(($i + $hi)/2);
-    if(vec($$starts,$mid,32) < $from){$i = $mid + 1;}else{$hi = $mid;}
+    if($starts->[$mid] < $from){$i = $mid + 1;}else{$hi = $mid;}
   }
   #FIRST BREAKPOINT AT OR AFTER THE READ START: MOVES FORWARD ONLY, AS THE STARTS ARE SORTED
   my $first = 0;
-  my %counted;
+  my $reads = 0;
   for(; $i < $n; $i++){
-    my $start = vec($$starts,$i,32);
+    my $start = $starts->[$i];
     last if $start > $points[-1];
     $first++ while $points[$first] < $start;
-    my $end = vec($$ends,$i,32);
+    my $end = $ends->[$i];
     for(my $k = $first; $k < @points && $points[$k] <= $end; $k++){
       next unless $points[$k] - $start > $breakspan && $end - $points[$k] > $breakspan;
-      $counted{$names->[$i]} = 1;
+      $reads += $counts->[$i];
       last;
     }
   }
-  return scalar keys %counted;
+  return $reads;
 }
 
 sub print_result{
@@ -204,7 +211,7 @@ Settings: sortBed, clusterBed.
 
 =item build_results($clusterhash, $tmp, $cluster_threshold, \%settings)
 
-For clusters with at least C<$cluster_threshold> reads, collect breakpoints, names and piece lengths, and count the reads in one piece (temporary file C<nosplit>, from C<print_bed>) that extend more than breakspan on both sides of each breakpoint.
+For clusters with at least C<$cluster_threshold> reads, collect breakpoints, names and piece lengths, and count the reads in one piece (temporary file C<nosplit>, from C<print_bed>) that extend more than breakspan on both sides of each breakpoint. Each line of C<nosplit> is one read; the names in it are not used.
 Settings: breakspan.
 
 =item print_result($clustercount, $clusterfile)

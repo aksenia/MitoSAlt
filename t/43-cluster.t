@@ -96,8 +96,8 @@ SKIP: {
   ok !exists $none->{c}{wt1} && !exists $none->{c}{wt2}, 'build_results: no reference reads: wt1 and wt2 not set';
   is_deeply $ref_reads->(2.5, [[997, 1100, 'w1'], [998, 1100, 'w2']], c => [1000, 5000]),
     {c => [1, 0]}, 'build_results: fractional breakspan';
-  is_deeply $ref_reads->(15, [[900, 1100, 'w1'], [950, 1100, 'w1']], c => [1000, 5000]),
-    {c => [1, 0]}, 'build_results: a read name counts once';
+  is_deeply $ref_reads->(15, [[890, 1010, 'w1'], [900, 1100, 'w2'], [900, 1100, 'w3'], [950, 1100, 'w4']], c => [1000, 5000]),
+    {c => [3, 0]}, 'build_results: reads with the same start and end all count';
   write_file('tmp_T_nosplit.bed', ['chrM', 1000, 1100, 'w1'], ['chrM', 900, 1100, 'w2']);
   ok !eval { build_results({c => {r => {breakstart => 1050, breakend => 5000}}}, tmp_files('T'), 1, \%opt); 1 } && $@->code == 2,
     'build_results: non-split reads not sorted by start: exit code 2';
