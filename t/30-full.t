@@ -165,4 +165,17 @@ close $fh or die $!;
 is $rc, 1, 'gsize lists MT: exit 1';
 like $out, qr/gsize: lists refchr 'MT', it must list nuclear contigs only/, 'gsize lists MT: message';
 
+# one failing maf-convert among the parallel ones stops the script
+{
+  my $bad = workdir();
+  open my $fh, '>', "$bad/mfcv" or die $!;
+  print $fh qq{case "\$*" in *maf.2) exit 7;; esac; exec maf-convert "\$@"\n};
+  close $fh or die $!;
+  my $cfg = write_config($bad, enriched => 'yes', nu_mt => 'no', threads => 4, mfcv => "bash $bad/mfcv",
+    lastindex => "$dir/ref/mt", mtfaindex => "$dir/ref/mt.fa.fai");
+  my ($code, $out) = run_mitosalt($bad, 'MitoSAlt_SE.pl', $cfg, "$dir/reads/single_R1.fq.gz", 'bad');
+  is $code, 2, 'failing MAF chunk: exit code 2';
+  like $out, qr/ERROR: Command failed \(exit code 7\): .*maf\.2 /, 'failing MAF chunk: message names the command';
+}
+
 done_testing;

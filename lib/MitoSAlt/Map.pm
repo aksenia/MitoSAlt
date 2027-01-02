@@ -3,9 +3,9 @@ use strict;
 use warnings;
 use Exporter 'import';
 use MitoSAlt::Error qw(fail);
-use MitoSAlt::Run qw(run capture count_lines fai_contig_length summary_set summary_get tmp_files);
+use MitoSAlt::Run qw(run run_parallel capture count_lines fai_contig_length summary_set summary_get tmp_files);
 
-our @EXPORT_OK = qw(map_nu_mt enriched_fastq map_mt copy_number check_mt_bam mt_mean_depth);
+our @EXPORT_OK = qw(map_nu_mt enriched_fastq map_mt n_chunks split_maf convert_maf copy_number check_mt_bam mt_mean_depth);
 
 sub map_nu_mt{
   my ($cfg,$tag,$fastq) = @_;
@@ -55,22 +55,63 @@ sub enriched_fastq{
 
 sub map_mt{
   my ($cfg,$tag,$fq) = @_;
-  my ($lastal,$lastsp,$mfcv,$samtools,$gcov,$bg2bw,$threads,$score_threshold,$lastindex,$mtfaindex,$refchr) =
-    @{$cfg}{qw(lastal lastsp mfcv samtools gcov bg2bw threads score_threshold lastindex mtfaindex refchr)};
+  my ($lastal,$lastsp,$samtools,$gcov,$bg2bw,$threads,$score_threshold,$lastindex,$mtfaindex,$refchr) =
+    @{$cfg}{qw(lastal lastsp samtools gcov bg2bw threads score_threshold lastindex mtfaindex refchr)};
   my $t = tmp_files($tag);
 
   print scalar(localtime).": Map to MT genome\n";
   run("$lastal -Q1 -e$score_threshold -P$threads $lastindex $fq|$lastsp > $t->{maf}");
-  run("$mfcv sam -d $t->{maf}|$samtools view -@ $threads -bt $mtfaindex -|$samtools sort -@ $threads -o bam/$tag.bam -");
+  convert_maf($cfg,$tag);
   run("$samtools index bam/$tag.bam");
   check_mt_bam($samtools,"bam/$tag.bam");
-  run("$mfcv tab $t->{maf} > tab/$tag.tab");
-  run("gzip -f tab/$tag.tab");
 
   print scalar(localtime).": Generate Bigwig\n";
   run("$gcov -split -ibam bam/$tag.bam -bg|sort -k1,1 -k2,2n > $t->{bg}");
   run("$bg2bw $t->{bg} $mtfaindex bw/$tag.bw");
   mt_mean_depth("$t->{bg}",$mtfaindex,$refchr);
+  return;
+}
+
+#ONE THREAD IS LEFT FOR THE TAB CONVERSION, WHICH TAKES AS LONG AS ABOUT 4 CHUNKS
+sub n_chunks{
+  my ($threads) = @_;
+  my $n = $threads-1;
+  return $n < 1 ? 1 : $n > 4 ? 4 : $n;
+}
+
+#CONTIGUOUS CHUNKS OF ABOUT THE SAME SIZE, CUT BEFORE THE 'a' LINE OF A RECORD; RETURNS THE FILE NAMES IN ORDER
+sub split_maf{
+  my ($maf,$n) = @_;
+  my $chunk_size = (-s $maf)/$n;
+  my @files = ("$maf.1");
+  open(my $in,'<',$maf) or fail(2,"Cannot open $maf: $!");
+  open(my $out,'>',$files[0]) or fail(2,"Cannot write $files[0]: $!");
+  my ($pos,$records) = (0,0);
+  while(my $line = <$in>){
+    if($line =~ /^a\s/ && $records++ && $pos >= $chunk_size*@files){
+      close($out) or fail(2,"Cannot write $files[-1]: $!");
+      push @files,"$maf.".(@files+1);
+      open($out,'>',$files[-1]) or fail(2,"Cannot write $files[-1]: $!");
+    }
+    $pos += length($line);
+    print $out $line;
+  }
+  close($out) or fail(2,"Cannot write $files[-1]: $!");
+  close($in);
+  return @files;
+}
+
+#MAF TO bam/ AND tab/; ONLY THE FIRST CHUNK GETS A SAM HEADER, THE CONTIGS COME FROM THE FAI
+sub convert_maf{
+  my ($cfg,$tag) = @_;
+  my ($mfcv,$samtools,$threads,$mtfaindex) = @{$cfg}{qw(mfcv samtools threads mtfaindex)};
+  my $maf = tmp_files($tag)->{maf};
+  my @chunks = split_maf($maf,n_chunks($threads));
+  my @sams = map {"$_.sam"} @chunks;
+  run_parallel("$mfcv tab $maf|gzip > tab/$tag.tab.gz",
+    map {"$mfcv sam ".($_ ? '-n ' : '')."$chunks[$_] > $sams[$_]"} 0..$#chunks);
+  run("cat @sams|$samtools view -@ $threads -bt $mtfaindex -|$samtools sort -@ $threads -o bam/$tag.bam -");
+  unlink @chunks,@sams;
   return;
 }
 
@@ -135,6 +176,10 @@ Input FASTQ for C<map_mt> in enriched mode: C<p1> for single-end, else the mates
 =item map_mt($cfg, $tag, $fq)
 
 LAST to the MT genome: C<bam/>, C<tab/> (gzipped), C<bw/>, and the alignment count and mean depth in the run summary.
+
+=item convert_maf($cfg, $tag)
+
+MAF of C<map_mt> to sorted BAM and gzipped tab. C<split_maf($maf, $n)> cuts the MAF into C<n_chunks($threads)> files, converted to SAM at the same time as the tab.
 
 =item copy_number($cfg, $tag)
 
