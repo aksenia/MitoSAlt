@@ -5,7 +5,7 @@ use Test::More;
 use FindBin;
 use lib "$FindBin::Bin/lib", "$FindBin::Bin/../lib";
 use MitoTest qw(workdir);
-use MitoSAlt::Run qw(run summary_start summary_set summary_get summary_inc write_summary
+use MitoSAlt::Run qw(run run_parallel summary_start summary_set summary_get summary_inc write_summary
                      find_executable capture cmd_status count_lines fai_contig_length tmp_files);
 
 my $dir = workdir();
@@ -50,6 +50,22 @@ is ref($e), 'MitoSAlt::Error', 'run: failing command raises MitoSAlt::Error';
 is $e->code, 2, 'run: exit code 2';
 is $e->message, 'Command failed (exit code 4): exit 4', 'run: message';
 is error_of(sub { run('false | true') })->code, 2, 'run: failure inside a pipe is not masked';
+
+# run_parallel: each command waits for the file of the other one, so one after the other would time out
+my $wait_for = 'for i in $(seq 50); do [ -e %s ] && exit 0; sleep 0.1; done; exit 1';
+is error_of(sub { run_parallel(map { "touch $dir/p$_->[0]; " . sprintf($wait_for, "$dir/p$_->[1]") } [1, 2], [2, 1]) }), '',
+   'run_parallel: commands run at the same time';
+for my $bad (0 .. 2) {
+  my @cmds = ('true') x 3;
+  $cmds[$bad] = 'exit 4';
+  my $err = error_of(sub { run_parallel(@cmds) });
+  is ref $err && $err->code, 2, "run_parallel: failing command $bad gives exit code 2";
+  is ref $err && $err->message, 'Command failed (exit code 4): exit 4', "run_parallel: failing command $bad, message";
+}
+is ref error_of(sub { run_parallel('true', 'false | true') }), 'MitoSAlt::Error', 'run_parallel: failure inside a pipe is not masked';
+error_of(sub { run_parallel('exit 1', "sleep 0.5; touch $dir/late") });
+ok -e "$dir/late", 'run_parallel: waits for the other commands after a failure';
+
 is error_of(sub { capture('exit 3') })->message, 'Command failed (exit code 3): exit 3', 'capture: failing command';
 like error_of(sub { count_lines("$dir/none") })->message, qr/^Cannot open .*none: /, 'count_lines: missing file';
 

@@ -5,7 +5,7 @@ use Exporter 'import';
 use MitoSAlt::Error qw(fail);
 
 our @EXPORT_OK = qw(summary_start summary_set summary_get summary_inc write_summary abort
-                    find_executable run capture cmd_status count_lines fai_contig_length tmp_files);
+                    find_executable run run_parallel capture cmd_status count_lines fai_contig_length tmp_files);
 
 #RUN SUMMARY log/<study name>.summary.tsv, WRITTEN ON SUCCESS AND ON FAILURE
 my ($summary_file,%summary);
@@ -77,11 +77,27 @@ sub run{
   return;
 }
 
-#LIKE run() BUT RETURNS THE COMMAND OUTPUT
-sub capture{
+#LIKE run() BUT RETURNS A HANDLE ON THE COMMAND OUTPUT WITHOUT WAITING; close() WAITS AND SETS $?
+sub start{
   my ($cmd) = @_;
   delete local @ENV{qw(BASH_ENV ENV)};
   open(my $fh,'-|','bash','-o','pipefail','-c',$cmd) or fail(2,"Command failed (could not start: $!): $cmd");
+  return $fh;
+}
+
+#THE COMMANDS MUST WRITE TO FILES: THEIR STANDARD OUTPUT IS NOT READ
+sub run_parallel{
+  my @cmds = @_;
+  my @running = map {start($_)} @cmds;
+  my @errors = map {close($running[$_]) ? () : "Command failed (".cmd_status($?)."): $cmds[$_]"} 0..$#cmds;
+  fail(2,join("\n",@errors)) if @errors;
+  return;
+}
+
+#LIKE run() BUT RETURNS THE COMMAND OUTPUT
+sub capture{
+  my ($cmd) = @_;
+  my $fh = start($cmd);
   my $out = do {local $/; <$fh>};
   close($fh) or fail(2,"Command failed (".cmd_status($?)."): $cmd");
   return defined $out ? $out : '';
@@ -145,7 +161,7 @@ Write the summary; returns false if it cannot be written.
 
 Write the summary as failed, print the error and exit with C<$code> (1 input, 2 step failed, 3 no reads left).
 
-=item run($command), capture($command)
+=item run($command), run_parallel(@commands), capture($command)
 
 Run a command in bash with pipefail; raise a C<MitoSAlt::Error> with code 2 if it fails. C<capture> returns its output.
 
